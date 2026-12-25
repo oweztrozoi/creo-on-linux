@@ -165,6 +165,12 @@ def main():
     press(dialog, "Return")
     if not wait_for(lambda: dialog not in creo_windows(), 20):
         fail("Creo did not accept %s. Its Open window shows why." % name)
+    # Creo loses keys until the model is open. So only then let the next file go ahead,
+    # or when Creo itself asks something
+    model = re.fullmatch(r"(?i)(.+?)\.(prt|asm|drw|frm|sec)(\.\d+)?", name)
+    opened = lambda title: re.search(r"(?i)(^|[\\/])%s\b" % re.escape(model[1]), title)
+    if model:
+        wait_for(lambda: any(opened(title) or "Creo" not in title for title in creo_windows().values()), 60)
 
 
 main()

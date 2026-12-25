@@ -155,14 +155,14 @@ def open_model(path):
     directory, file_name = k.win(os.path.dirname(p)) + "/", os.path.basename(stem)
     ext = file_name.rsplit(".", 1)[-1].lower()
     if ext in ("prt", "asm", "drw", "frm", "mfg", "lay", "sec"):
-        r = creoson.call("file", "open", 120, dirname=directory, file=file_name, display=True, activate=True)
+        r = creoson.call("file", "open", 120, dirname=directory, file=file_name, display=True, activate=True, new_window=True)
         return {"opened": r.get("files"), "directory": os.path.dirname(p)}
     type_ = {"stp": "STEP", "step": "STEP", "igs": "IGES", "iges": "IGES", "neu": "NEUTRAL", "pvz": "PV"}.get(ext)
     if not type_:
         raise CreoError("This format cannot be imported: ." + ext)
     new = re.sub(r"\W+", "_", file_name.rsplit(".", 1)[0].lower())[:30]
     r = creoson.call("interface", "import_file", 180, type=type_, dirname=directory, filename=file_name, new_name=new, new_model_type="prt")
-    creoson.call("file", "open", 60, file=r.get("file", new + ".prt"), display=True, activate=True)
+    creoson.call("file", "open", 60, file=r.get("file", new + ".prt"), display=True, activate=True, new_window=True)
     return {"imported_as": r.get("file")}
 
 
@@ -180,7 +180,7 @@ def new_model(name, kind="part", model=None, folder=None):
     directory = full_path(folder) if folder else k.WORK
     os.makedirs(directory, exist_ok=True)
     if kind == "drawing":
-        r = creoson.call("drawing", "create", 90, model=model or active(), drawing=name, template="a3_drawing", display=True, activate=True)
+        r = creoson.call("drawing", "create", 90, model=model or active(), drawing=name, template="a3_drawing", display=True, activate=True, new_window=True)
         return {"created": r.get("drawing")}
     tmpl, ext = TEMPLATES[kind]
     tgt = os.path.join(directory, name.lower() + ext)
@@ -190,7 +190,7 @@ def new_model(name, kind="part", model=None, folder=None):
     if not source:
         raise CreoError("Template is missing: " + tmpl)
     shutil.copy(source[0], tgt + ".1")
-    r = creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=os.path.basename(tgt), display=True, activate=True)
+    r = creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=os.path.basename(tgt), display=True, activate=True, new_window=True)
     return {"created": r.get("files"), "directory": directory}
 
 

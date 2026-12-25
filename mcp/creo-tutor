@@ -1063,7 +1063,7 @@ def practice_folder(kind, open_now):
         shutil.copy(k.part_template("drawing.drw"), "%s/%s.1" % (directory, primary))
         apply_settings(directory, drw_prompt_for_combined_state="no", default_draw_scale="1.0")
         creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=part, display=False, activate=False)
-    r = creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=primary, display=True, activate=True)
+    r = creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=primary, display=True, activate=True, new_window=True)
     if kind == "drawing":
         creoson.call("drawing", "add_model", 60, drawing=primary, model=part)
     return {"opened": r.get("files"), "directory": directory}
@@ -1091,7 +1091,7 @@ def practice_part(kind="empty", name=None):
     if not glob.glob(glob.escape(tgt) + "*"):
         own = {"flange": "testpart", "simulation": "simulation", "sheetmetal": "testsheet", "plate": "plate"}.get(kind)
         shutil.copy(k.part_template(own + ".prt") if own else creo_template("mmns_part_solid_abs.prt"), tgt + ".1")
-    r = creoson.call("file", "open", 90, dirname=k.win(PRACTICE_DIR) + "/", file=os.path.basename(tgt), display=True, activate=True)
+    r = creoson.call("file", "open", 90, dirname=k.win(PRACTICE_DIR) + "/", file=os.path.basename(tgt), display=True, activate=True, new_window=True)
     try:
         creoson.run_macro("~ Command `ProCmdViewRefit`;", 15)  # otherwise the zoom area of the previous part stays
     except CreoError:

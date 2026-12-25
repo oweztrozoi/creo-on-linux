@@ -452,6 +452,9 @@ def simulation():
     except ValueError:
         val = 0.0
     record(g, "Stress colors on the part", "UI", OK if val > 0.4 else FAILED, "color saturation %.2f" % val)
+    # Creo crashes if it is stopped from outside while Live Simulation is open. Another model leaves it
+    call("file", "open", file="testpart.prt", display=True, activate=True)
+    time.sleep(2)
 
 
 # ---------------------------------------------------------------- Creoson functions

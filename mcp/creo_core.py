@@ -512,13 +512,13 @@ def _is_word(w):
 
 
 def _merge_words(words, max_gap=None):
-    """Join adjacent words into labels. max_gap: largest gap in the ribbon, where the labels almost touch"""
+    """Join adjacent words into labels. max_gap(word): largest gap in the ribbon, where the labels almost touch"""
     output = []
     for w in sorted(words, key=lambda w: w[0]):
         middle = w[1] + w[3] / 2
         for z in output:
             height_px = max(z[3], w[3])
-            if abs(z[1] + z[3] / 2 - middle) < height_px * 0.45 and -2 <= w[0] - (z[0] + z[2]) < (max_gap or height_px * 0.75):
+            if abs(z[1] + z[3] / 2 - middle) < height_px * 0.45 and -2 <= w[0] - (z[0] + z[2]) < (max_gap(w) if max_gap else height_px * 0.75):
                 r, u = max(z[0] + z[2], w[0] + w[2]), max(z[1] + z[3], w[1] + w[3])
                 z[1] = min(z[1], w[1])
                 z[2], z[3], z[4], z[5] = r - z[0], u - z[1], z[4] + " " + w[4], min(z[5], w[5])
@@ -598,9 +598,11 @@ class Snapshot:
                     jobs.append(("dialog:" + d["title"], b, None, (d["x"], d["y"])))
                 except CreoError:
                     pass  # just closed
+        # there is plenty of space between the tabs, but hardly any between the buttons below
+        ribbon_gap = lambda w: (12 if 25 * self.m < w[1] < 50 * self.m else 5) * self.m
         self.labels = []
         with concurrent.futures.ThreadPoolExecutor(4) as p:
-            for (part, *_), found in zip(jobs, p.map(lambda a: read_in(a[1], a[2], a[3], max_gap=5 * self.m if a[0] == "ribbon" else None), jobs)):
+            for (part, *_), found in zip(jobs, p.map(lambda a: read_in(a[1], a[2], a[3], max_gap=ribbon_gap if a[0] == "ribbon" else None), jobs)):
                 for t in found:
                     t["part"] = part
                     mx, my = t["x"] + t["b"] / 2, t["y"] + t["h"] / 2
@@ -821,7 +823,7 @@ class Snapshot:
             o, width_px = o + round(50 * self.m), round(520 * self.m)
             pieces = [(x, o, min(r, x + width_px), u) for x in range(l, r, round(400 * self.m))]
         with concurrent.futures.ThreadPoolExecutor(4) as p:
-            for found in p.map(lambda s: read_in(image, s, corner, 3, 5 * self.m if part == "ribbon" else None), pieces):
+            for found in p.map(lambda s: read_in(image, s, corner, 3, (lambda w: 5 * self.m) if part == "ribbon" else None), pieces):
                 for t in found:
                     if not any(overlap(t, v) for v in self.labels):
                         self.labels.append(dict(t, part=part))

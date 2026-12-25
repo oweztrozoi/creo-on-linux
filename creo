@@ -8,7 +8,8 @@ export WINEPREFIX="$BASE/prefix" WINEARCH=win64
 export WINEDLLOVERRIDES="winemenubuilder.exe=d"
 export WINEDEBUG="${WINEDEBUG:--all}"
 # Creo uses the language of the system. CREO_LANG=en_US.UTF-8 (or CREO_LANG=C.UTF-8) forces English
-[ -n "${CREO_LANG:-}" ] && export LC_ALL="$CREO_LANG"
+# (Creo itself looks at LANG, Wine at LC_ALL)
+[ -n "${CREO_LANG:-}" ] && export LC_ALL="$CREO_LANG" LANG="$CREO_LANG"
 # Which Wine: $CREO_WINE_BIN, else $BASE/wine/bin, else the system's Wine
 # (creo-wine adds functions there that Creo's browser needs, and renews itself after updates)
 [ -z "${CREO_WINE_BIN:-}" ] && "$(dirname "$(realpath "$0")")/creo-wine" "$BASE/wine" >/dev/null 2>&1

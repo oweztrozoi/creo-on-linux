@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <!-- The first line of the file counts too: by name alone, KDE takes part.prt.1 for a man page (*.1) -->
+  <mime-type type="application/x-creo-part">
+    <comment>Creo part</comment>
+    <magic priority="80"><match type="string" offset="0" value="#UGC:2 PART"/></magic>
+    <glob pattern="*.prt" weight="95"/>
+    <glob pattern="*.prt.1" weight="95"/>
+    <glob pattern="*.prt.2" weight="95"/>
+    <glob pattern="*.prt.3" weight="95"/>
+    <glob pattern="*.prt.4" weight="95"/>
+    <glob pattern="*.prt.5" weight="95"/>
+    <glob pattern="*.prt.6" weight="95"/>
+    <glob pattern="*.prt.7" weight="95"/>
+    <glob pattern="*.prt.8" weight="95"/>
+    <glob pattern="*.prt.9" weight="95"/>
+    <glob pattern="*.prt.[0-9][0-9]" weight="95"/>
+    <glob pattern="*.prt.[0-9][0-9][0-9]" weight="95"/>
+  </mime-type>
+  <mime-type type="application/x-creo-assembly">
+    <comment>Creo assembly</comment>
+    <magic priority="80"><match type="string" offset="0" value="#UGC:2 ASSEMBLY"/></magic>
+    <glob pattern="*.asm" weight="95"/>
+    <glob pattern="*.asm.1" weight="95"/>
+    <glob pattern="*.asm.2" weight="95"/>
+    <glob pattern="*.asm.3" weight="95"/>
+    <glob pattern="*.asm.4" weight="95"/>
+    <glob pattern="*.asm.5" weight="95"/>
+    <glob pattern="*.asm.6" weight="95"/>
+    <glob pattern="*.asm.7" weight="95"/>
+    <glob pattern="*.asm.8" weight="95"/>
+    <glob pattern="*.asm.9" weight="95"/>
+    <glob pattern="*.asm.[0-9][0-9]" weight="95"/>
+    <glob pattern="*.asm.[0-9][0-9][0-9]" weight="95"/>
+  </mime-type>
+  <mime-type type="application/x-creo-drawing">
+    <comment>Creo drawing</comment>
+    <magic priority="80"><match type="string" offset="0" value="#UGC:2 DRAWING"/></magic>
+    <glob pattern="*.drw" weight="95"/>
+    <glob pattern="*.drw.1" weight="95"/>
+    <glob pattern="*.drw.2" weight="95"/>
+    <glob pattern="*.drw.3" weight="95"/>
+    <glob pattern="*.drw.4" weight="95"/>
+    <glob pattern="*.drw.5" weight="95"/>
+    <glob pattern="*.drw.6" weight="95"/>
+    <glob pattern="*.drw.7" weight="95"/>
+    <glob pattern="*.drw.8" weight="95"/>
+    <glob pattern="*.drw.9" weight="95"/>
+    <glob pattern="*.drw.[0-9][0-9]" weight="95"/>
+    <glob pattern="*.drw.[0-9][0-9][0-9]" weight="95"/>
+  </mime-type>
+</mime-info>

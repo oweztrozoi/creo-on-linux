@@ -1,0 +1,1129 @@
+#!/usr/bin/env python3
+"""MCP server that lets an AI teach Creo: highlight buttons and model parts, guide step by step,
+notice what the learner does, ask questions and check results.
+
+Setup: claude mcp add creo-tutor -- creo-tutor
+"""
+import collections, datetime, glob, json, os, queue, re, shutil, subprocess, sys, threading, time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import creo_commands as commands
+import creo_core as k
+from creo_core import CreoError, creoson, pointer
+
+PROGRESS_FILE = k.DATA_DIR + "/progress.json"
+PRACTICE_DIR = k.WORK + "/Practice"
+S, NUMBER, BOOL, INT = {"type": "string"}, {"type": "number"}, {"type": "boolean"}, {"type": "integer"}
+
+
+def field(type_, text, **extra):
+    return {**type_, "description": text, **extra}
+
+
+# ---------------------------------------------------------------- Stage: everything drawn on top of Creo
+class Stage:
+    def __init__(self):
+        self.p, self.lock = None, threading.RLock()
+        self.panel_buttons = queue.Queue()
+        self.fixed, self.model_items, self.projection, self.until = [], [], None, None
+        self.panel_open = False
+        threading.Thread(target=self._maintain, daemon=True).start()
+
+    def _launch(self):
+        if self.p and self.p.poll() is None:
+            return
+        primary = k.window_or_error()
+        self.p = subprocess.Popen([sys.executable, k.HERE + "/overlay.py", str(k.ui_scale())], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True, bufsize=1, env=k.desktop_env())
+        p = self.p
+
+        def listen():
+            for z in p.stdout:
+                try:
+                    self.panel_buttons.put(json.loads(z)["button"])
+                except (ValueError, KeyError):
+                    pass
+
+        threading.Thread(target=listen, daemon=True).start()
+        self._send(creo=primary["id"], bounds=[max(0, primary["x"]), max(0, primary["y"]), primary["b"] + min(0, primary["x"]), primary["h"] + min(0, primary["y"])])
+
+    def _send(self, **d):
+        try:
+            self.p.stdin.write(json.dumps(d) + "\n")
+            self.p.stdin.flush()
+        except (OSError, AttributeError):
+            self.p = None
+            raise CreoError("The overlay could not be opened. Is python3-pyqt6 installed?")
+
+    def present(self, markers=None, model_items=None, secs=None):
+        """markers: rectangles on the screen; model_items: elements with 3D lines. None leaves that part as it is."""
+        with self.lock:
+            self._launch()
+            if markers is not None:
+                self.fixed = markers
+            if model_items is not None:
+                self.model_items = model_items
+                if model_items:
+                    self.projection = k.Projection()
+            self.until = time.time() + secs if secs else None
+            self._draw()
+
+    def _draw(self):
+        markers, polylines, tint = list(self.fixed), [], "orange"
+        if self.model_items and self.projection:
+            g = self.projection.ident[-1]
+            for e in self.model_items:
+                tint = e.get("tint") or tint
+                for l in e.get("lines") or []:
+                    polylines.append([w for i in range(0, len(l), 3) for w in self.projection(*l[i:i + 3])])
+                if e.get("center") and (e.get("text") or not e.get("lines")):
+                    x, y = self.projection(*e["center"])
+                    if g[0] < x < g[0] + g[2] and g[1] < y < g[1] + g[3]:
+                        d = round(9 * k.ui_scale())
+                        markers.append({"x": x - d, "y": y - d, "b": 2 * d, "h": 2 * d, "kind": "point", "text": e.get("text"), "nr": e.get("nr"), "tint": tint})
+            self._send(markers=markers, lines={"tint": tint, "polylines": polylines, "bounds": list(g)})
+        else:
+            self._send(markers=markers, lines=None)
+
+    def panel(self, t):
+        with self.lock:
+            if t is None and not self.panel_open:
+                return
+            self._launch()
+            self.panel_open = t is not None
+            self._send(panel=t)
+
+    def glide_to(self, x, y):
+        with self.lock:
+            self._launch()
+            f = k.window_or_error()
+            self._send(pointer={"from": [f["x"] + f["b"] // 2, f["y"] + f["h"] // 2], "to": [x, y]})
+
+    def wipe(self, with_panel=False):
+        with self.lock:
+            had_model = bool(self.model_items)
+            self.fixed, self.model_items, self.projection, self.until = [], [], None, None
+            if self.p and self.p.poll() is None:
+                self._send(markers=[], lines=None)
+                if with_panel:
+                    self.panel(None)
+        if had_model:
+            try:
+                pointer.call("clear", time_limit=8)
+            except CreoError:
+                pass  # tool open: Creo cleans up by itself on the next redraw
+
+    def _maintain(self):
+        """Remove expired marks, make outlines follow the view when it is rotated, disappear together with Creo"""
+        while True:
+            time.sleep(0.3)
+            try:
+                if self.until and time.time() > self.until:
+                    self.wipe()
+                if self.p and self.p.poll() is None and k.creo_pid() is None:
+                    self.p.stdin.close()
+                    self.p, self.fixed, self.model_items, self.panel_open = None, [], [], False
+                if self.model_items and self.projection and k.open_tool():
+                    with self.lock:
+                        if self.model_items and self.projection and self.projection.follow():
+                            self._draw()
+                elif self.model_items and self.projection:
+                    new = k.Projection()
+                    if new.ident != self.projection.ident:
+                        with self.lock:
+                            if self.model_items:
+                                self.projection = new
+                                self._draw()
+            except (CreoError, OSError):
+                pass
+
+
+stage = Stage()
+
+
+# ---------------------------------------------------------------- Finding controls
+def locate(tgt, a=None):
+    """Looks for a control. Returns {marker, where, hint}; marker is None if nothing was found.
+
+    tgt: label or {text, area}, {region}, {field}, {command}, {menu, item}, {dimension}, {symbol}, {x, y, w, h}
+    """
+    if isinstance(tgt, str):
+        tgt = {"text": tgt}
+    if tgt.get("x") is not None:
+        return {"marker": {"x": round(tgt["x"]), "y": round(tgt["y"]), "b": round(tgt.get("w") or 40), "h": round(tgt.get("h") or 40)}, "where": "given"}
+    if tgt.get("symbol"):
+        s = next((n for n in k.SYMBOLS if k.simplify(n) == k.simplify(tgt["symbol"])), None)
+        if not s:
+            raise CreoError("Unknown symbol “%s”. Known: %s" % (tgt["symbol"], ", ".join(k.SYMBOLS)))
+        f, m = k.window_or_error(), k.ui_scale()
+        x, y = (round(v * m) + (g if v < 0 else 0) for v, g in zip(k.SYMBOLS[s], (f["b"], f["h"])))
+        d = round(13 * m)
+        return {"marker": {"x": x + max(0, f["x"]) - d, "y": y + max(0, f["y"]) - d, "b": 2 * d, "h": 2 * d}, "where": "symbol"}
+    a = a or k.Snapshot()
+    marker = lambda t: dict(zip("xybh", a.button_rect(t)))
+    if tgt.get("region"):
+        l, o, r, u = a.regions[{"ribbon": "ribbon", "tree": "tree", "view": "view", "status": "status"}[tgt["region"]]]
+        d = round(5 * a.m)
+        return {"marker": {"x": l + a.primary["x"] + d, "y": o + a.primary["y"] + d, "b": r - l - 2 * d, "h": u - o - 2 * d}, "where": "region"}
+    if tgt.get("field"):
+        searched = k.simplify(tgt.get("item") or "")
+        entries = [(t, k.simplify(t["text"])) for t in a.labels if searched and t["part"] == "dialog:"]
+        # remains of the icon sometimes stick to the front of the text
+        t = next((t for t, actual in entries if actual.startswith(searched)), None) or next((t for t, actual in entries if searched in actual and len(actual) - len(searched) < 5), None)
+        if t:  # list is open: show the entry right away
+            return {"marker": {**marker(t), "at_top": True}, "where": "list", "text": t["text"]}
+        if tgt.get("area") == "dialog":
+            t = a.lookup(tgt["field"], "dialog:")
+        else:
+            t = a.lookup(tgt["field"], "ribbon") or (a.refine() and a.lookup(tgt["field"], "ribbon"))
+        return {"marker": marker({**t, "text": tgt["field"], "field": True}), "where": "input field"} if t else {"marker": None, "hint": "The field “%s” is not visible right now." % tgt["field"]}
+    if tgt.get("menu"):
+        t = tgt.get("item") and a.lookup(tgt["item"], "dialog", 0.85)
+        if t:
+            return {"marker": {**marker(t), "at_top": True}, "where": "menu", "text": t["text"]}
+        t = a.lookup(tgt["menu"], "ribbon", 0.85)
+        if not t:
+            return {"marker": None, "hint": "“%s” is not visible right now." % tgt["menu"]}
+        d = round(9 * a.m)  # the small arrow to the right of the label
+        x = t["x"] + t["b"] + round(12 * a.m)
+        return {"marker": {"x": x - d, "y": t["y"] + t["h"] // 2 - d, "b": 2 * d, "h": 2 * d}, "where": "menu", "detour": True,
+                "hint": tgt.get("note") or "Small arrow next to **%s**, then **%s**" % (tgt["menu"], tgt.get("item") or "")}
+    if tgt.get("dimension"):
+        z = a.sketch_dims()
+        if not z:
+            return {"marker": None, "hint": "No sketch dimension is visible right now."}
+        t = {"top": z[0], "bottom": z[-1], "left": min(z, key=lambda t: t["x"]), "right": max(z, key=lambda t: t["x"] + t["b"])}[tgt["dimension"]]
+        return {"marker": marker(t), "where": "sketch", "text": t["text"]}
+    region = {"ribbon": "ribbon", "tab": "ribbon_tab", "tree": "tree", "status": "status", "dialog": "dialog"}.get(tgt.get("area"))
+    text = tgt.get("text")
+    if text:
+        t = a.lookup(text, region) or (a.refine(region) and a.lookup(text, region)) or None
+        # a tab may have the same name as a button: unless specified, the button wins
+        if t and not region and a.in_tab_row(t):
+            t = next((x for x in a.labels if not a.in_tab_row(x) and k.simplify(x["text"]) == k.simplify(text)), t)
+        if t:
+            if tgt.get("offset"):  # small icon without its own label nearby
+                dx, dy, b, h = (round(v * a.m) for v in (list(tgt["offset"]) + [26, 26])[:4])
+                return {"marker": {"x": t["x"] + t["b"] // 2 + dx - b // 2, "y": t["y"] + t["h"] // 2 + dy - h // 2, "b": b, "h": h}, "where": t["part"], "text": t["text"]}
+            if tgt.get("below"):  # the box under the heading, as wide as the window
+                right_side = min([d["x"] + d["b"] for d in a.dialogs if d["x"] <= t["x"] < d["x"] + d["b"] and d["y"] <= t["y"] < d["y"] + d["h"]] or [t["x"] + round(150 * a.m)])
+                x = t["x"] + round(5 * a.m)
+                return {"marker": {"x": x, "y": t["y"] + t["h"] + round(7 * a.m), "b": right_side - x - round(9 * a.m), "h": round((8 + 18 * tgt["below"]) * a.m)}, "where": t["part"], "text": t["text"]}
+            return {"marker": marker(t), "where": t["part"], "enabled": t["enabled"], "text": t["text"]}
+        if region:
+            return {"marker": None, "hint": "“%s” is not visible there right now." % text}
+    e = commands.by_id(tgt.get("command") or "") or next(iter(commands.lookup(tgt.get("command") or text, 1)), None)
+    if not e:
+        return {"marker": None, "hint": "“%s” is not visible right now and is not a known command." % (tgt.get("command") or text)}
+    for t in [x for x in a.labels if x["part"] == "ribbon" and not a.in_tab_row(x) and k.simplify(x["text"]) == k.simplify(e["name"])]:
+        return {"marker": marker(t), "where": "ribbon", "enabled": t["enabled"], "text": t["text"], "command": e["id"]}
+    t = a.lookup(e["name"], "ribbon", 0.88) if e["name"] else None  # remains of the icon sometimes stick to the text
+    if t and not a.in_tab_row(t):
+        return {"marker": marker(t), "where": "ribbon", "enabled": t["enabled"], "text": t["text"], "command": e["id"]}
+    route = [w for w in (e.get("location") or "").split(" > ") if w]
+    if route:
+        ribbon_tab = a.lookup(route[0], "ribbon_tab", 0.85)
+        now = a.active_tab()
+        if ribbon_tab and k.simplify(now or "") != k.simplify(route[0]):
+            return {"marker": marker(ribbon_tab), "where": "ribbon_tab", "detour": True, "command": e["id"], "hint": "Open the **%s** tab first" % route[0]}
+        for over in reversed(route[1:]):
+            t = a.lookup(over, "ribbon", 0.85)
+            if t and not a.in_tab_row(t):
+                return {"marker": marker(t), "where": "menu", "detour": True, "command": e["id"], "hint": "**%s** is in the menu of **%s** (small arrow)" % (e["name"], over)}
+    return {"marker": None, "command": e["id"], "hint": "“%s” is under %s, but not visible right now." % (e["name"], e.get("location") or "?")}
+
+
+def model_elements(spec):
+    """{features, surfaces, edges, axes} -> elements with 3D lines, also colored in Creo"""
+    fields = ["F:%s" % f for f in spec.get("features") or []] + ["S:%d" % f for f in spec.get("surfaces") or []] + \
+             ["E:%d" % f for f in spec.get("edges") or []] + ["A:%s" % f for f in spec.get("axes") or []]
+    if not fields:
+        raise CreoError("Nothing given: features, surfaces, edges or axes.")
+    return pointer.call("show", {"green": "green", "red": "red", "blue": "blue", "yellow": "yellow"}.get(spec.get("color"), "orange"), *fields)["elements"]
+
+
+MODEL_FIELDS = {"features": {"type": "array", "items": {"type": ["string", "integer"]}, "description": "Feature ids (or names) from model_geometry"},
+                "surfaces": {"type": "array", "items": INT, "description": "Surface ids"}, "edges": {"type": "array", "items": INT, "description": "Edge ids"},
+                "axes": {"type": "array", "items": S, "description": "Axis names such as A_1"}}
+COLOR = field(S, "Color", enum=["orange", "green", "red", "blue", "yellow"], default="orange")
+TARGET = {"type": "object", "description": "What to point at: one of command, text, symbol, x/y/w/h, or model", "additionalProperties": False, "properties": {
+    "command": field(S, "Command id or name, e.g. 'Round'. If it is on another tab, that tab is marked first"),
+    "text": field(S, "Any visible label: tab, button, tree entry, dialog field or button"),
+    "area": field(S, "Only search here", enum=["ribbon", "tab", "tree", "status", "dialog"]),
+    "below": field(INT, "Mark the box under that label instead of the label, this many lines high, e.g. a reference collector"),
+    "offset": {"type": "array", "items": NUMBER, "minItems": 2, "maxItems": 4, "description": "Mark an icon without a label near that label instead: [dx, dy] or [dx, dy, width, height] from the label's center, in pixels at 100 % scaling"},
+    "region": field(S, "A whole part of the window", enum=["ribbon", "tree", "view", "status"]),
+    "field": field(S, "Input field below or right of this caption in a tool's tab, e.g. 'Depth'; with area=dialog in a dialog. With item: once the list is open, that entry"),
+    "menu": field(S, "Button with a small arrow, e.g. 'Rectangle'; marks the arrow, and once the menu is open its item"), "item": field(S, "Entry of that menu, e.g. 'Center Rectangle'"),
+    "dimension": field(S, "Dimension shown in the open sketch", enum=["top", "bottom", "left", "right"]),
+    "symbol": field(S, "Icon without a label: " + ", ".join(k.SYMBOLS)),
+    "x": NUMBER, "y": NUMBER, "w": NUMBER, "h": NUMBER,
+    "model": {"type": "object", "description": "Elements of the 3D model", "additionalProperties": False, "properties": MODEL_FIELDS},
+    "note": field(S, "Short text in the speech bubble, **bold** allowed")}}
+
+
+def to_number(t):
+    try:
+        return float(t.strip().replace(",", "."))
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------- Lesson: guides step by step
+NO_DIMENSION = "No number visible yet? Then the drawing tool is still attached to the pointer: click the **middle mouse button** once more."
+
+
+class Lesson:
+    def __init__(self, caption, step_list, lesson_id=None):
+        self.caption, self.step_list, self.lesson_id = caption, step_list, lesson_id
+        self.nr, self.phase = 0, "running"
+        self.notices = queue.Queue()  # for wait_for_learner
+        self.history = [{"step": i + 1, "seconds": None, "help": 0, "detours": []} for i in range(len(step_list))]
+        self.trail_reader, self.open_now = k.Trail(), []
+        self.parts = {}
+        self.stop_event = threading.Event()
+        # Fetch model data in advance: Creo gives out none while a tool is open
+        for i, s in enumerate(step_list):
+            m = (s.get("show") or {}).get("model") if isinstance(s.get("show"), dict) else None
+            if m:
+                self.parts[i] = [dict(e, text=s["show"].get("note") if not n else None) for n, e in enumerate(model_elements(m))]
+        if self.parts:
+            pointer.call("clear")
+            self.projection = self.default_projection = k.Projection()
+        self.view_changed = False  # view changed since self.projection was fetched
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    @property
+    def step(self):
+        return self.step_list[self.nr]
+
+    # ---- Display
+    def panel(self, praise=None):
+        s, w = self.step, self.step.get("wait") or {"button": True}
+        panel_buttons = [["next", "Next" if self.nr + 1 < len(self.step_list) else "Done"]] if w.get("button") else []
+        if s.get("show") and not w.get("button") and not (isinstance(s["show"], dict) and s["show"].get("model")):
+            panel_buttons.append(["demonstrate", "Show me"])
+        panel_buttons.append(["help", "Help"])
+        if not w.get("button"):
+            panel_buttons.append(["next", "Skip"])
+        stage.panel({"title": self.caption, "step": self.nr + 1, "total": len(self.step_list), "text": s["text"], "hint": self.hint, "praise": praise,
+                      "buttons": [] if praise else panel_buttons})
+
+    def highlight(self, a=None):
+        """Show the target of the step; if it is on another tab, show that tab first"""
+        self.located = None
+        if self.wrong_tool and k.open_tool():
+            f = locate({"text": "Cancel", "area": "ribbon"}, a)
+            stage.present([{**f["marker"], "text": "Back", "tint": "red"}] if f["marker"] else [], [])
+            return
+        if self.nr in self.parts:
+            if not self.rotated:
+                try:
+                    self.projection, self.view_changed = k.Projection(), False
+                except CreoError:  # tool open: use the last known view if it still applies
+                    if self.view_changed:
+                        stage.present([], [])
+                        return
+                    self.projection.follow()
+                with stage.lock:
+                    stage._launch()
+                    open_now = [t for t in self.parts[self.nr] if ({"Edge": "edge", "Surface": "surface"}.get(t.get("kind")), t.get("id")) not in self.hits]
+                    stage.fixed, stage.model_items, stage.projection, stage.until = [], open_now, self.projection, None
+                    stage._draw()
+            return
+        tgt = self.step.get("show")
+        if not tgt:
+            stage.present([], [])
+            return
+        tgts = tgt if isinstance(tgt, list) else [tgt]
+        a, markers = a or k.Snapshot(), []
+        for i, z in enumerate(tgts):
+            f = locate(z, a)
+            remark = z.get("note") if isinstance(z, dict) else None
+            if f["marker"]:
+                markers.append({**f["marker"], "text": f.get("hint") if f.get("detour") else remark, "nr": i + 1 if len(tgts) > 1 else None,
+                               "tint": "blue" if f.get("detour") else "orange"})
+                self.located = self.located or {**f, "target": z if isinstance(z, dict) else {}}
+        stage.present(markers, [])
+        self.dimension_missing = not markers and any(isinstance(z, dict) and z.get("dimension") for z in tgts) and a.in_sketch()
+        if self.dimension_missing != (self.hint == NO_DIMENSION) and self.hint in (None, NO_DIMENSION):
+            self.hint = NO_DIMENSION if self.dimension_missing else None
+            self.panel()
+        self.searched = time.time()
+
+    # ---- Sequence
+    def _begin(self):
+        self.hint, self.help_level, self.since = None, 0, time.time()
+        self.rotated, self.last_tool, self.last_button = False, None, None
+        self.dirty, self.last_image, self.checked, self.tab_checked = True, None, 0, False
+        self.feature_count, self.zoom, self.clicks, self.middle, self.unexpected, self.wrong_tool, self.hits = None, None, 0, 0, False, False, set()
+        self.is_error, self.dimension_missing, self.searched = False, False, 0
+        w = self.step.get("wait") or {}
+        self.expected = {w["command"]} | {b["id"] for b in commands.lookup(w["command"], 4) if k.simplify(b["name"]) == k.simplify(w["command"])} if w.get("command") else set()
+        if w.get("new_feature"):
+            try:
+                self.feature_count = self._count_features()
+            except CreoError:
+                pass
+        while not stage.panel_buttons.empty():
+            stage.panel_buttons.get_nowait()
+        self.panel()
+
+    @staticmethod
+    def _count_features():
+        return len(creoson.call("feature", "list", 15, inc_unnamed=True).get("featlist", []))
+
+    def _is_done(self, e):
+        """Does this event complete the step?"""
+        w = self.step.get("wait") or {}
+        if w.get("command"):
+            if e["kind"] == "command" and e["id"] in self.expected:
+                return True
+            if e["kind"] == "tool" and k.simplify(e["name"]) == k.simplify(w["command"]):
+                return True
+        if w.get("tool") and e["kind"] == "tool" and k.simplify(e["name"]) == k.simplify(w["tool"]):
+            return True
+        if w.get("input") is not None and e["kind"] == "input":
+            actual = to_number(e["value"])
+            if actual is not None and abs(actual - w["input"]) < 1e-6:
+                return True
+            if actual is not None:
+                self.history[self.nr]["detours"].append("entered: " + e["value"])
+                self.hint = ("Creo accepted **%s**, but **%s** is needed. Select the whole old value before typing, most reliably with `Ctrl+A` in the field." %
+                                (e["value"], w["input"]))
+                self.panel()
+        if w.get("tab") and e["kind"] == "ribbon_tab":
+            if e["id"] in k.TABS:
+                return k.simplify(k.TABS[e["id"]]) == k.simplify(w["tab"])
+            time.sleep(0.6)
+            self.tab_checked = False  # otherwise look again on the next pass
+            return k.simplify(k.Snapshot(("ribbon",), False).active_tab() or "") == k.simplify(w["tab"])
+        if w.get("tool_done") and e["kind"] == "tool_closed" and self.last_button != "Cancel":
+            if k.simplify(e["name"] or "") == k.simplify(str(w["tool_done"])) or (w["tool_done"] is True and not self.trail_reader.stack):
+                return True
+        if w.get("picked") and e["kind"] == "picked":
+            p = w["picked"]
+            if e["type"] == p.get("kind"):
+                return True
+            expected = {("edge", i) for i in p.get("edges") or []} | {("surface", i) for i in p.get("surfaces") or []}
+            if (e["type"], e["id"]) in expected:
+                self.hits.add((e["type"], e["id"]))
+                self.hint, self.dirty = None, True
+                self.panel()
+                return not p.get("all") or self.hits == expected
+            if expected:
+                self.hint = "That was %s. Pick what is marked in orange." % {"edge": "a different edge", "surface": "a different surface"}.get(e["type"], "something else")
+                self.history[self.nr]["detours"].append("%s %s clicked" % (e["type"], e["id"]))
+                self.panel()
+        if w.get("selection") and e["kind"] in ("tree", "selection"):
+            return True
+        if w.get("view") and e["kind"] == {"rotated": "rotated", "panned": "panned", "zoomed": "zoomed"}.get(w["view"]):
+            return True
+        if w.get("drawn"):
+            self.clicks += e["kind"] == "click"
+            if e["kind"] == "middle_click" and self.clicks >= w["drawn"]:
+                self.middle += 1
+                return self.middle >= w.get("middle", 1)
+        if w.get("message") and e["kind"] == "message":
+            return bool(re.search(w["message"], e["text"], re.I))
+        if w.get("event"):
+            return any(re.search(w["event"], v, re.I) for v in [str(v) for v in e.values()] + [" ".join(str(v) for v in e.values())])
+        return False
+
+    def _check_state(self):
+        """Conditions that do not show up in the log"""
+        w = self.step.get("wait") or {}
+        if w.get("dialog"):
+            return any(re.search(w["dialog"], d["title"], re.I) for d in k.dialogs())
+        if w.get("tab") and not self.tab_checked:  # the tab may already be open
+            self.tab_checked = True
+            return k.simplify(k.Snapshot(("ribbon",), False).active_tab() or "") == k.simplify(w["tab"])
+        open_now = k.open_tool()
+        if open_now:
+            return k.simplify(open_now) == k.simplify(w.get("tool") or "-")
+        if w.get("view") == "zoomed":
+            matrix, zoom = k.Projection().ident[:2]
+            now = zoom * sum(v * v for v in matrix[0:3]) ** 0.5
+            if self.zoom is None:
+                self.zoom = now
+            if abs(now / self.zoom - 1) > 0.01:
+                return True
+        if w.get("dimension"):
+            d = w["dimension"]
+            for m in creoson.call("dimension", "list", 10).get("dimlist", []):
+                if (not d.get("name") or m["name"].lower() == d["name"].lower()) and isinstance(m.get("value"), (int, float)) and abs(m["value"] - d["value"]) <= d.get("tolerance", 0.01):
+                    return True
+        if w.get("new_feature"):
+            now = self._count_features()
+            if self.feature_count is None:
+                self.feature_count = now
+            return now > self.feature_count
+        return False
+
+    def _handle_event(self, e):
+        w, v = self.step.get("wait") or {}, self.history[self.nr]
+        if e["kind"] == "button" and e.get("name"):
+            self.last_button = e["name"]
+        if e["kind"] in ("ribbon_tab", "tool", "tool_closed", "dialog", "button", "command"):
+            self.dirty = True
+        if e["kind"] in ("rotated", "panned", "zoomed") or e["kind"] == "command" and e["id"].startswith("ProCmdView"):
+            self.view_changed = True
+        if self.nr in self.parts and k.open_tool():
+            if e["kind"] in ("rotated", "panned", "zoomed") and not self.rotated:
+                self.rotated = True  # the new view direction cannot be queried now
+                stage.wipe()
+                self.hint = "The view was rotated, so the marking is gone. `Ctrl+D` brings both back."
+                self.panel()
+            elif e["kind"] == "command" and e["id"] == "ProCmdViewDefault" and self.rotated:
+                self.rotated, self.view_changed, self.hint, self.projection = False, False, None, self.default_projection
+                self.highlight()
+                self.panel()
+        if e["kind"] == "command" and w.get("command") and not e["id"].startswith("ProCmdView"):
+            self.unexpected = e["id"] not in self.expected and commands.name(e["id"])
+        if e["kind"] == "tool" and self.unexpected:
+            v["detours"].append(self.unexpected)
+            self.hint = "This is **%s**. The one needed is **%s**. **Cancel** at the top of the ribbon takes you back." % (self.unexpected, commands.name(w["command"]))
+            self.unexpected, self.wrong_tool = False, True
+            self.panel()
+        if e["kind"] == "tool_closed" and self.wrong_tool:
+            self.wrong_tool, self.hint = False, None
+            self.panel()
+        if e["kind"] == "tool_closed" and w.get("tool_done") and self.last_button == "Cancel":
+            v["detours"].append("tool canceled")
+            self.hint = "The tool was canceled and nothing was created. Open it again and finish with **OK**."
+            self.panel()
+        if e["kind"] == "dialog":
+            self.is_error = e["text"].lower() == "error"
+        if e["kind"] == "message" and e["level"] == "error" or e["kind"] == "dialog_text" and self.is_error:
+            self.is_error = False  # only the first line
+            v["detours"].append("Creo: " + e["text"])
+            self.hint = "Creo reports: " + e["text"]
+            self.panel()
+
+    def _on_button(self, n):
+        v = self.history[self.nr]
+        if n == "next":
+            if not (self.step.get("wait") or {"button": True}).get("button"):
+                v["skipped"] = True
+            return True
+        if n == "close_panel":
+            self.phase = "canceled"
+            self.stop_event.set()
+        elif n == "help":
+            v["help"] += 1
+            self.help_level += 1
+            if self.help_level == 1 and self.step.get("hint"):
+                self.hint = self.step["hint"]
+            else:
+                self.hint = "I have passed it on. Write your question in the chat and you will get an explanation."
+                self.notices.put({"status": "help", "step": self.nr + 1})
+            self.dirty = True
+            self.panel()
+        elif n == "demonstrate":
+            v["demonstrated"] = True
+            self._demonstrate()
+        return False
+
+    def _demonstrate(self):
+        try:
+            self.highlight()
+            f = self.located
+            if not f or not f["marker"]:
+                self.hint = (f or {}).get("hint") or "This cannot be demonstrated here."
+                self.panel()
+                return
+            m = f["marker"]
+            # do not click the small menu arrow at the right edge
+            x, y = m["x"] + m["b"] // 2, m["y"] + m["h"] // 2
+            val, tgt = (self.step.get("wait") or {}).get("input"), f.get("target") or {}
+            if val is None and tgt.get("field") and f["where"] != "list":  # drop-down list: only the arrow on the right opens it
+                x = m["x"] + m["b"] - round(9 * k.ui_scale())
+            stage.glide_to(x, y)
+            time.sleep(1.4)
+            if val is not None and (tgt.get("field") or tgt.get("dimension")):
+                if tgt.get("field"):
+                    k.click_into_field(x, y)
+                else:
+                    k.click_at(x, y, "d")
+                    time.sleep(0.6)
+                k.send_input(k.window_or_error(), "k:Control_L+a", "t:" + str(val), "k:Return")
+            else:
+                k.click_at(x, y)
+            self.dirty = True
+        except CreoError as e:
+            self.hint = str(e)
+            self.panel()
+
+    def _run(self):
+        try:
+            while self.nr < len(self.step_list) and not self.stop_event.is_set():
+                self._begin()
+                done = False
+                while not done and not self.stop_event.is_set():
+                    if k.creo_pid() is None:
+                        self.phase = "Creo was closed"
+                        self.stop_event.set()
+                        break
+                    self.open_now += self.trail_reader.new()
+                    while self.open_now and not done:  # whatever comes after this belongs to the next step
+                        e = self.open_now.pop(0)
+                        self._handle_event(e)
+                        done = self._is_done(e)
+                    try:
+                        done = done or self._on_button(stage.panel_buttons.get(timeout=0.12))
+                    except queue.Empty:
+                        pass
+                    now = time.time()
+                    if not done and now - self.checked > 1.0:
+                        self.checked = now
+                        try:
+                            done = self._check_state()
+                            if self.view_changed and self.parts and not k.open_tool():
+                                self.projection, self.view_changed = k.Projection(), False
+                            self._look_again()
+                        except CreoError:
+                            pass  # busy right now, try again shortly
+                    if not done and self.dirty:
+                        self.dirty = False
+                        time.sleep(0.35)  # let the interface finish drawing
+                        try:
+                            self.highlight()
+                        except CreoError:
+                            pass
+                if self.stop_event.is_set():
+                    break
+                self.history[self.nr]["seconds"] = round(time.time() - self.since)
+                stage.wipe()
+                if self.history[self.nr].get("skipped") or (self.step.get("wait") or {"button": 1}).get("button"):
+                    pass
+                else:
+                    self.hint = None
+                    self.panel(praise=self.step.get("praise") or "Just like that!")
+                    time.sleep(1.1)
+                self.notices.put({"status": "step_done", "step": self.nr + 1})
+                self.nr += 1
+            if self.nr >= len(self.step_list):
+                self.phase = "finished"
+                record_lesson(self)
+        except Exception as e:
+            self.phase = "Error: %s" % e
+        finally:
+            try:
+                stage.wipe(with_panel=True)
+            except CreoError:
+                pass
+            restore_settings()
+            self.notices.put({"status": self.phase})
+
+    def _look_again(self):
+        """Has the ribbon changed without a log entry (menu, size)? Then mark again."""
+        small = k.capture(k.window_or_error(), round(147 * k.ui_scale())).convert("L").resize((96, 6)).tobytes()
+        z = self.step.get("show")
+        in_menu = any(x.get("item") or x.get("area") == "dialog" for x in (z if isinstance(z, list) else [z]) if isinstance(x, dict))  # menus are windows without a title, like every tooltip
+        current = (small, tuple((d["id"], d["x"], d["y"]) for d in (k._window_list()[1:] if in_menu else k.dialogs())))
+        if self.last_image:
+            old = self.last_image
+            if current[1] != old[1] or sum(abs(p - q) for p, q in zip(small, old[0])) > 2500:
+                self.dirty = True
+        self.last_image = current
+        if self.dimension_missing and time.time() - self.searched > 2:
+            self.dirty = True
+
+    def current(self):
+        return {"title": self.caption, "status": self.phase, "step": min(self.nr + 1, len(self.step_list)), "total": len(self.step_list),
+                "task": self.step_list[min(self.nr, len(self.step_list) - 1)]["text"], "history": [v for v in self.history if v["seconds"] is not None or v["help"] or v["detours"]]}
+
+
+lesson = None
+
+
+def end_lesson():
+    global lesson
+    if lesson and lesson.thread.is_alive():
+        lesson.phase = "canceled"
+        lesson.stop_event.set()
+        lesson.thread.join(5)
+    lesson = None
+
+
+# ---------------------------------------------------------------- Learning progress and ready-made lessons
+def load_progress():
+    try:
+        with open(PROGRESS_FILE, encoding="utf-8") as d:
+            return json.load(d)
+    except (OSError, ValueError):
+        return {"topics": {}, "lessons": {}}
+
+
+def save_progress(s):
+    os.makedirs(k.DATA_DIR, exist_ok=True)
+    with open(PROGRESS_FILE + ".new", "w", encoding="utf-8") as d:
+        json.dump(s, d, ensure_ascii=False, indent=1)
+    os.replace(PROGRESS_FILE + ".new", PROGRESS_FILE)
+
+
+def record_lesson(l):
+    s = load_progress()
+    s["lessons"][l.lesson_id or l.caption] = {"date": datetime.date.today().isoformat(), "help": sum(v["help"] for v in l.history),
+                                            "skipped": sum(bool(v.get("skipped")) for v in l.history), "minutes": round(sum(v["seconds"] or 0 for v in l.history) / 60, 1)}
+    save_progress(s)
+
+
+def library():
+    with open(k.HERE + "/lessons.json", encoding="utf-8") as d:
+        return json.load(d)
+
+
+# ---------------------------------------------------------------- Tools for the AI
+server = k.McpServer("creo-tutor", "1.0.0", (
+    "Teaches the user PTC Creo Parametric 13 (English UI) live in their own Creo window: you see what they see, point at buttons and model parts, "
+    "guide them through steps and notice what they click. Speak English or the learner's language, but always use the exact English names from the UI (e.g. a fillet is called "
+    "'Round', an extrusion 'Extrude'); get them from find_function, never guess. How to teach: 1. learning_progress shows what they already know. 2. Prefer "
+    "start_lesson: ready-made lessons by id, or your own steps (one action per step, say why, with show and wait). The lesson runs on its own on their "
+    "screen; follow it with wait_for_learner and repeat that call while it says running. 3. Let the learner do the clicking. demonstrate only when they ask. "
+    "4. Ask instead of telling: ask_to_pick lets them click the right face or edge. 5. check_model verifies the result, then praise or explain the gap. "
+    "6. Save with learning_progress what they can do now. On screen keep texts short (1-3 sentences); longer explanations belong in the chat. "
+    "While a Creo tool (Round, Extrude, ...) is open, Creo gives out no model data: fetch model_geometry before."))
+tool = server.tool
+
+
+@tool("What the learner sees right now: active model, ribbon tab, open tool, dialogs, Creo's last prompt, their last actions, and a picture.", read_only=True,
+          picture=field(BOOL, "Include a picture", default=True), area=field(S, "Part of the window for the picture", enum=["all", "ribbon", "tree", "view", "dialog"], default="all"))
+def look(picture=True, area="all"):
+    if k.creo_pid() is None:
+        return {"creo": "closed", "hint": "practice_part or start_lesson starts Creo (about 30 s)."}
+    a = k.Snapshot(("ribbon", "status"))
+    events = k.Trail(from_now=False).new()
+    prompts = [e["text"] for e in events if e["kind"] == "message" and e["level"] in ("prompt", "error", "warning")]
+    output = {"window": a.primary["title"], "ribbon_tab": a.active_tab(), "open_tool": k.open_tool(), "creo_says": prompts[-1] if prompts else None,
+           "dialogs": [{"title": d["title"], "text": [t["text"] for t in a.labels if t["part"] == "dialog:" + d["title"]][:40]} for d in a.dialogs if d["title"]],
+           "recent": in_words(events)[-10:], "lesson": lesson.current() if lesson else None}
+    if not picture:
+        return output
+    if area == "dialog" and a.dialog_images:
+        image = list(a.dialog_images.values())[0]
+    else:
+        image = a.image if area in ("all", "dialog") else a.image.crop(a.regions[{"ribbon": "ribbon", "tree": "tree", "view": "view"}[area]])
+    f = min(1, 1500 / max(image.size))
+    return output, [image.resize((round(image.width * f), round(image.height * f)))]
+
+
+def in_words(events):
+    """The learner's actions in plain words, without mouse movements and Creo's internal chatter"""
+    output = []
+    for e in events:
+        t = {"command": lambda: "Command “%s”" % commands.name(e["id"]), "tool": lambda: "Tool “%s” opened" % e["name"],
+             "tool_closed": lambda: "Tool closed", "ribbon_tab": lambda: "Tab %s" % e["id"],
+             "button": lambda: "Button “%s”" % e["name"] if e.get("name") else None, "tree": lambda: "selected in the Model Tree",
+             "dialog_text": lambda: "Creo shows in a window: " + e["text"], "rotated": lambda: "View rotated", "panned": lambda: "View panned", "zoomed": lambda: "View zoomed", "input": lambda: "Input: %s" % e["value"],
+             "message": lambda: "Creo reports an error: " + e["text"] if e["level"] == "error" else None}.get(e["kind"], lambda: None)()
+        if t and (not output or output[-1] != t):
+            output.append(t)
+    return output
+
+
+@tool("Find a Creo function by its name or an everyday word: exact name in the UI, where it is, what it does, and whether its button is visible now.", ("query",), read_only=True,
+          query=field(S, "e.g. 'extrude', 'fillet', 'mirror'"), limit=field(INT, "Results", default=5))
+def find_function(query, limit=5):
+    r = commands.lookup(query, max(1, min(int(limit), 20)))
+    if not r:
+        raise CreoError("Nothing found for “%s”." % query)
+    output = [{n: e[n] for n in ("name", "id", "en", "location", "help") if e.get(n)} for e in r]
+    if k.creo_pid() and k.main_window():
+        f = locate({"command": r[0]["id"]})
+        output[0]["now"] = "visible" + ("" if f.get("enabled", True) else ", but grayed out") if f["marker"] and not f.get("detour") else f.get("hint")
+    return output
+
+
+@tool("Point at one or more things in Creo with glowing frames and speech bubbles (several get numbers). Clicks pass through. Without a lesson use this for "
+          "quick 'where is ...' questions.", ("targets",),
+          targets={"type": "array", "items": TARGET, "minItems": 1, "maxItems": 8, "description": "Things to mark"},
+          seconds=field(NUMBER, "Remove after this time", default=45), color=COLOR)
+def point_at(targets, seconds=45, color="orange"):
+    end_lesson()
+    k.window_or_error()
+    a, markers, model_items, report = None, [], [], []
+    for i, z in enumerate(targets):
+        nr = i + 1 if len(targets) > 1 else None
+        if isinstance(z, dict) and z.get("model"):
+            for n, e in enumerate(model_elements({**z["model"], "color": color})):
+                model_items.append(dict(e, tint=color, text=z.get("note") if n == 0 else None, nr=nr if n == 0 else None))
+            report.append("Model: %d elements" % len(model_items))
+            continue
+        if a is None and not (isinstance(z, dict) and (z.get("symbol") or z.get("x") is not None)):
+            a = k.Snapshot()
+        f = locate(z, a)
+        if f["marker"]:
+            text = " ".join(filter(None, [f.get("hint") if f.get("detour") else None, z.get("note") if isinstance(z, dict) and not f.get("detour") else None]))
+            markers.append({**f["marker"], "text": text or None, "nr": nr, "tint": color})
+        report.append(f.get("hint") or "marked (%s%s)" % (f["where"], "" if f.get("enabled", True) else ", grayed out"))
+    if markers or model_items:
+        stage.present(markers, model_items, seconds)
+    else:
+        raise CreoError("; ".join(report))
+    return report
+
+
+@tool("Geometry of the open model, to choose what to highlight or ask about: features with ids, or surfaces (type, area, center, normal, diameter) and edges "
+          "(type, length) of one feature or surface.", read_only=True,
+          kind=field(S, "What to list", enum=["features", "surfaces", "edges"], default="features"),
+          of=field(S, "Feature id, or S:<id> for the edges of a surface; empty = whole model"))
+def model_geometry(kind="features", of=""):
+    if kind == "features":
+        r = creoson.call("feature", "list", inc_unnamed=True, paths=True).get("featlist", [])
+        return [{n: e.get(n) for n in ("feat_number", "feat_id", "type", "name", "status") if e.get(n) not in (None, "")} for e in r]
+    of = str(of or "")
+    return pointer.call("surfaces" if kind == "surfaces" else "edges", of if of.startswith("S:") or not of else "F:" + of.removeprefix("F:"), time_limit=60)["surfaces" if kind == "surfaces" else "edges"]
+
+
+@tool("Remove all markings, the panel and a running lesson from the screen.")
+def clear():
+    end_lesson()
+    stage.wipe(with_panel=True)
+    return "The screen is clear again."
+
+
+@tool("Show a short message on the panel next to the model, optionally with answer buttons (quiz, choice). With buttons the call waits for the answer.", ("text",),
+          text=field(S, "Text in the learner's language, 1-4 sentences, **bold** and `code` allowed"), title=field(S, "Heading"),
+          buttons={"type": "array", "items": S, "maxItems": 4, "description": "Answers to choose from"}, seconds=field(NUMBER, "Longest wait for an answer", default=50))
+def say(text, title="Creo Tutor", buttons=None, seconds=50):
+    end_lesson()
+    while not stage.panel_buttons.empty():
+        stage.panel_buttons.get_nowait()
+    stage.panel({"title": title, "text": text, "buttons": [[b, b] for b in reversed(buttons)] if buttons else [["close_panel", "OK"]]})
+    if not buttons:
+        threading.Thread(target=lambda: (stage.panel_buttons.get(), stage.panel(None)), daemon=True).start()
+        return "Now showing."
+    try:
+        n = stage.panel_buttons.get(timeout=max(5, min(float(seconds), 280)))
+    except queue.Empty:
+        return {"answer": None, "hint": "No answer yet. The panel stays open; ask again with say or continue in the chat."}
+    stage.panel(None)
+    return {"answer": None if n == "close_panel" else n}
+
+
+STEP_SCHEMA = {"type": "object", "required": ["text"], "additionalProperties": False, "properties": {
+    "text": field(S, "Instruction on the panel, one action, **bold** for names in the UI"),
+    "show": {**TARGET, "type": ["object", "array", "string"], "items": TARGET, "description": "What to highlight: a target object, several of them, or simply a label"},
+    "wait": {"type": "object", "additionalProperties": False, "description": "When the step is done; default: learner presses Next", "properties": {
+        "button": field(BOOL, "Learner presses Next"), "command": field(S, "Learner starts this command (id or name)"), "tab": field(S, "Ribbon tab opened, name as in the UI"),
+        "tool": field(S, "Tool tab that opens by itself, e.g. 'Sketch' after picking a sketch plane"),
+        "tool_done": {"type": ["boolean", "string"], "description": "true = open tool finished with OK; or the name of an inner one, e.g. 'Sketch'"},
+        "input": field(NUMBER, "Learner types this value into any field (sketch dimension, depth, radius); a wrong value is pointed out"),
+        "drawn": field(INT, "At least this many clicks in the sketch, then a middle click to end drawing"), "middle": field(INT, "With drawn: middle clicks needed, 2 for a chain of lines", default=1), "new_feature": field(BOOL, "A new feature exists in the model tree"),
+        "dialog": field(S, "A dialog with this title (regex) is open"), "message": field(S, "Creo's message matches this regex"),
+        "selection": field(BOOL, "Something selected in the model tree"),
+        "picked": {"type": "object", "description": "Clicked in the 3D view: these ids (see model_geometry), or any element of a kind; works while a tool is open", "properties": {
+            "edges": {"type": "array", "items": INT}, "surfaces": {"type": "array", "items": INT}, "all": field(BOOL, "All of them, not just one"), "kind": field(S, "", enum=["edge", "surface"])}}, "view": field(S, "View changed with the middle mouse button", enum=["rotated", "panned", "zoomed"]),
+        "event": field(S, "Regex on any raw UI event, see recent_actions with raw=true"),
+        "dimension": {"type": "object", "description": "A dimension has this value", "required": ["value"], "properties": {"name": S, "value": NUMBER, "tolerance": NUMBER}}}},
+    "hint": field(S, "Shown when the learner presses Help"), "praise": field(S, "Shown for a moment when done")}}
+
+
+@tool("Start a guided lesson on the learner's screen: a ready-made one by id (see lesson_library) or your own steps. It runs by itself: highlights, detects each "
+          "action, shows hints, reacts to wrong tools. Returns at once; then call wait_for_learner.",
+          id=field(S, "Ready-made lesson"), title=field(S, "Title of your own lesson"), steps={"type": "array", "items": STEP_SCHEMA, "maxItems": 40, "description": "Your own steps"},
+          from_step=field(INT, "Start here, to resume", default=1))
+def start_lesson(id=None, title=None, steps=None, from_step=1):
+    global lesson
+    if id:
+        l = next((l for l in library()["lessons"] if l["id"] == id), None)
+        if not l:
+            raise CreoError("There is no such lesson: %s. lesson_library shows all of them." % id)
+        title, steps = l["title"], l["steps"]
+        end_lesson()
+        k.launch_creo()
+        restore_settings()
+        if l.get("part") and from_step == 1:
+            practice_part(**l["part"])
+            time.sleep(2)
+    if not steps:
+        raise CreoError("Give either id or steps.")
+    end_lesson()
+    k.launch_creo()
+    steps = [dict(s) for s in steps]
+    for s in steps:
+        if isinstance(s.get("show"), str):
+            s["show"] = {"text": s["show"]}
+        if not isinstance(s.get("text"), str):
+            raise CreoError("Every step needs text.")
+    lesson = Lesson(title or "Creo lesson", steps[max(0, int(from_step) - 1):], id)
+    return {"started": lesson.caption, "steps": len(lesson.step_list), "continue_with": "wait_for_learner"}
+
+
+@tool("Wait until the learner finishes the lesson, needs help or time is up. Status: running (call again), help (explain in chat, then call again), finished, canceled.",
+          read_only=True, seconds=field(NUMBER, "Longest wait, up to 280", default=50), every_step=field(BOOL, "Also return after each finished step", default=False))
+def wait_for_learner(seconds=50, every_step=False):
+    if not lesson:
+        raise CreoError("No lesson is running.")
+    l, end_at = lesson, time.time() + max(1, min(float(seconds), 280))
+    reason = None
+    while time.time() < end_at and reason is None:
+        try:
+            m = l.notices.get(timeout=min(1, max(0.05, end_at - time.time())))
+            if m["status"] != "step_done" or every_step:
+                reason = m["status"]
+        except queue.Empty:
+            if not l.thread.is_alive():
+                break
+    s = l.current()
+    if reason == "help":
+        s["status"] = "help"
+        s["creo_says"] = look(False).get("creo_says")
+    return s
+
+
+@tool("The learner's last actions in Creo in plain words, newest last.", read_only=True, count=field(INT, "How many", default=25), raw=field(BOOL, "Raw UI events for wait.event", default=False))
+def recent_actions(count=25, raw=False):
+    e = k.Trail(from_now=False).new()
+    return (e if raw else in_words(e))[-max(1, min(int(count), 200)):]
+
+
+@tool("Quiz in the model: show a question and let the learner click the answer in Creo (face, edge, feature, axis). Returns what was clicked, so you can judge it.", ("question",),
+          question=field(S, "Question, e.g. 'Click the surface where the hole should go.'"),
+          kind=field(S, "What can be clicked", enum=["surface", "edge", "feature", "axis", "datum", "point"], default="surface"),
+          count=field(INT, "How many", default=1), seconds=field(NUMBER, "Longest wait", default=50))
+def ask_to_pick(question, kind="surface", count=1, seconds=50):
+    end_lesson()
+    stage.wipe()
+    while not stage.panel_buttons.empty():
+        stage.panel_buttons.get_nowait()
+    f = k.window_or_error()
+    answers = []
+
+    def prompt():
+        try:
+            answers.append(pointer.call("pick", kind, int(count), time_limit=600))
+        except CreoError as e:
+            answers.append({"error": str(e)})
+
+    t = threading.Thread(target=prompt, daemon=True)
+    t.start()
+    several = " (%d items, then middle mouse button)" % count if count > 1 else ""
+    stage.panel({"title": "Question", "text": question + several, "hint": "Just click it in the model.", "buttons": [["gave_up", "I don't know"]]})
+    end_at, gave_up = time.time() + max(5, min(float(seconds), 280)), None
+    while t.is_alive() and time.time() < end_at and not gave_up:
+        try:
+            gave_up = stage.panel_buttons.get(timeout=0.2)
+        except queue.Empty:
+            pass
+    if t.is_alive():  # end the selection in Creo without a result: middle mouse button in the empty corner of the view
+        g = graphics_rect(f)
+        for _ in range(3):
+            k.send_input(f, "m:%d,%d" % (g[0] - f["x"] + g[2] - 60, g[1] - f["y"] + g[3] - 60))
+            t.join(2)
+            if not t.is_alive():
+                break
+    stage.panel(None)
+    r = answers[0] if answers else {"selection": []}
+    if r.get("error"):
+        raise CreoError(r["error"])
+    if gave_up:
+        return {"selection": [], "answer": "don't know"}
+    if not r["selection"]:
+        return {"selection": [], "answer": "nothing clicked"}
+    return {"selection": r["selection"]}
+
+
+def graphics_rect(f):
+    b = k._regions(f["b"], f["h"], k.ui_scale())["view"]
+    return f["x"] + b[0], f["y"] + b[1], b[2] - b[0], b[3] - b[1]
+
+
+@tool("Check the learner's model against the goal. Every given expectation is reported as ok or not, with the actual value.", read_only=True,
+          features={"type": "object", "description": "Expected number per feature type as listed by model_geometry, e.g. {\"ROUND\": 1}", "additionalProperties": INT},
+          dimensions={"type": "array", "description": "Values that must occur", "items": {"type": "object", "required": ["value"], "properties": {"name": S, "value": NUMBER, "tolerance": NUMBER}}},
+          size={"type": "object", "description": "Overall size {x, y, z}", "additionalProperties": NUMBER}, volume=field(NUMBER, "Volume in mm³"), material=field(S, "Material name contains this"),
+          tolerance=field(NUMBER, "Relative tolerance for size and volume", default=0.01))
+def check_model(features=None, dimensions=None, size=None, volume=None, material=None, tolerance=0.01):
+    f = creoson.call("file", "get_active").get("file")
+    if not f:
+        raise CreoError("No model is open.")
+    output = {"model": f, "checks": []}
+
+    def record(what, ok, actual):
+        output["checks"].append({"what": what, "ok": bool(ok), "actual": actual})
+
+    entries = creoson.call("feature", "list", file=f, inc_unnamed=True).get("featlist", [])
+    nums = collections.Counter(e["type"] for e in entries)
+    broken = [e.get("name") or e["type"] for e in entries if e.get("status") not in ("ACTIVE", None)]
+    record("all features OK", not broken, broken or "yes")
+    for t, n in (features or {}).items():
+        actual = next((v for a, v in nums.items() if k.simplify(a) == k.simplify(t)), 0)
+        record("%s: %d" % (t, n), actual >= n, actual)
+    if dimensions:
+        dims = creoson.call("dimension", "list", file=f).get("dimlist", [])
+        for d in dimensions:
+            hits = [m for m in dims if not d.get("name") or m["name"].lower() == d["name"].lower()]
+            nearest = min((m["value"] for m in hits if isinstance(m.get("value"), (int, float))), key=lambda v: abs(v - d["value"]), default=None)
+            record("Dimension %s = %s" % (d.get("name") or "", d["value"]), nearest is not None and abs(nearest - d["value"]) <= d.get("tolerance", 0.01), nearest)
+    if size:
+        b = creoson.call("geometry", "bound_box", file=f)
+        for a in size:
+            actual = b[a + "max"] - b[a + "min"]
+            record("Size in %s = %s" % (a, size[a]), abs(actual - size[a]) <= max(0.01, tolerance * abs(size[a])), round(actual, 3))
+    if volume is not None or material:
+        if material:
+            m = creoson.call("file", "get_cur_material", file=f).get("material")
+            record("Material " + material, k.simplify(material) in k.simplify(m or ""), m)
+        if volume is not None:
+            try:
+                v = creoson.call("file", "massprops", file=f)["volume"]
+                record("Volume = %s mm³" % volume, abs(v - volume) <= tolerance * abs(volume), round(v, 1))
+            except CreoError:
+                record("Volume = %s mm³" % volume, False, "not readable, the part has no material")
+    output["all_ok"] = all(p["ok"] for p in output["checks"])
+    return output
+
+
+@tool("Show the learner how something is done: a ghost pointer moves to the button, then it is really clicked. Use only when asked or after failed attempts.", ("target",),
+          target=TARGET, text=field(S, "Explanation on the panel meanwhile"))
+def demonstrate(target, text=None):
+    if text:
+        stage.panel({"title": "Demonstration", "text": text, "buttons": []})
+    p, step_list = k.Trail(), []
+    for _ in range(4):  # at most: tab, menu, command
+        f = locate(target)
+        if not f["marker"]:
+            if text:
+                stage.panel(None)
+            raise CreoError(f["hint"])
+        if not f.get("enabled", True):
+            raise CreoError("“%s” is grayed out, often because nothing is selected in the model." % f["text"])
+        m = f["marker"]
+        x, y = m["x"] + m["b"] // 2, m["y"] + m["h"] // 2
+        stage.present([{**m, "text": f.get("hint") if f.get("detour") else target.get("note")}], [])
+        stage.glide_to(x, y)
+        time.sleep(1.5)
+        k.click_at(x, y)
+        step_list.append(f.get("hint") or "clicked: " + (f.get("text") or f["where"]))
+        time.sleep(1.2)
+        if not f.get("detour"):
+            break
+    stage.wipe()
+    if text:
+        threading.Timer(4, lambda: stage.panel(None)).start()
+    return {"done": step_list, "creo": in_words(p.new())}
+
+
+_previous = {}  # Creo's working directory and options before the exercise
+
+
+def apply_settings(directory, **options):
+    """Working directory and options for this exercise only"""
+    if not _previous:
+        _previous.update(directory=creoson.call("creo", "pwd")["dirname"], options={})
+    creoson.call("creo", "cd", dirname=k.win(directory) + "/")
+    for n, val in options.items():
+        if n not in _previous["options"]:
+            _previous["options"][n] = (creoson.call("creo", "get_config", name=n).get("values") or [None])[0]
+        creoson.call("creo", "set_config", name=n, value=val)
+
+
+def restore_settings():
+    if not _previous or k.creo_pid() is None:
+        _previous.clear()
+        return
+    try:
+        creoson.call("creo", "cd", dirname=_previous["directory"])
+        for n, val in _previous["options"].items():
+            creoson.call("creo", "set_config", name=n, value=val or {"file_open_default_folder": "default"}.get(n, ""))
+        _previous.clear()
+    except CreoError:
+        pass  # tool still open: try again before the next lesson
+
+
+def creo_template(file_name):
+    q = next(iter(glob.glob(glob.escape(k.PREFIX) + "/drive_c/Program Files/PTC/Creo */Common Files/templates/" + file_name + "*")), None)
+    if not q:
+        raise CreoError("Creo's template %s is missing." % file_name)
+    return q
+
+
+def practice_folder(kind, open_now):
+    """Assembly or drawing in its own folder, so that the file window lists only the matching files"""
+    variant = {"assembly": "assembly", "drawing": "drawing"}[kind]
+    n = 1
+    while os.path.exists("%s/%s_%d" % (PRACTICE_DIR, variant, n)) or any(f.startswith("%s_%d." % (variant, n)) for f in open_now):
+        n += 1
+    directory = "%s/%s_%d" % (PRACTICE_DIR, variant, n)
+    os.makedirs(directory)
+    name_suffix = "_%d" % n if n > 1 else ""  # Creo tells parts apart only by name, not by folder
+    if kind == "assembly":
+        for t in ("baseplate", "coverplate"):
+            shutil.copy(k.part_template("plate.prt"), "%s/%s%s.prt.1" % (directory, t, name_suffix))
+        primary = "assembly_%d.asm" % n
+        shutil.copy(creo_template("mmns_asm_design_abs.asm"), "%s/%s.1" % (directory, primary))
+        # otherwise Creo guesses whether a distance or “Coincident” is meant when two surfaces are clicked
+        apply_settings(directory, auto_constr_always_use_offset="never", file_open_default_folder="working_directory")
+    else:
+        part, primary = "plate%s.prt" % name_suffix, "drawing_%d.drw" % n
+        shutil.copy(k.part_template("plate.prt"), "%s/%s.1" % (directory, part))
+        shutil.copy(k.part_template("drawing.drw"), "%s/%s.1" % (directory, primary))
+        apply_settings(directory, drw_prompt_for_combined_state="no", default_draw_scale="1.0")
+        creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=part, display=False, activate=False)
+    r = creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=primary, display=True, activate=True)
+    if kind == "drawing":
+        creoson.call("drawing", "add_model", 60, drawing=primary, model=part)
+    return {"opened": r.get("files"), "directory": directory}
+
+
+@tool("Open a part to practice on, in the folder Practice; the user's own files stay untouched. empty = new part, flange = turned part with a hole, "
+          "plate = plain block, simulation = part with material and study, sheetmetal, assembly = empty assembly plus two plates to put in, "
+          "drawing = empty A4 sheet (ISO, first angle) for a plate.",
+          kind=field(S, "Which part", enum=["empty", "plate", "flange", "simulation", "sheetmetal", "assembly", "drawing"], default="empty"),
+          name=field(S, "File name, default: practice_<n>; not for assembly and drawing"))
+def practice_part(kind="empty", name=None):
+    os.makedirs(PRACTICE_DIR, exist_ok=True)
+    if name and not re.fullmatch(r"[A-Za-z0-9_-]{1,31}", name):
+        raise CreoError("Please use only letters, digits, - and _ in the name.")
+    n = 1
+    k.launch_creo()
+    open_now = {f.lower() for f in creoson.call("file", "list").get("files", [])}
+    if kind in ("assembly", "drawing"):
+        return practice_folder(kind, open_now)
+    while not name:
+        if not glob.glob(PRACTICE_DIR + "/practice_%d.*" % n) and "practice_%d.prt" % n not in open_now:
+            name = "practice_%d" % n
+        n += 1
+    tgt = "%s/%s.prt" % (PRACTICE_DIR, name.lower())
+    if not glob.glob(glob.escape(tgt) + "*"):
+        own = {"flange": "testpart", "simulation": "simulation", "sheetmetal": "testsheet", "plate": "plate"}.get(kind)
+        shutil.copy(k.part_template(own + ".prt") if own else creo_template("mmns_part_solid_abs.prt"), tgt + ".1")
+    r = creoson.call("file", "open", 90, dirname=k.win(PRACTICE_DIR) + "/", file=os.path.basename(tgt), display=True, activate=True)
+    try:
+        creoson.run_macro("~ Command `ProCmdViewRefit`;", 15)  # otherwise the zoom area of the previous part stays
+    except CreoError:
+        pass
+    return {"opened": r.get("files"), "directory": PRACTICE_DIR}
+
+
+@tool("Ready-made lessons with goals, further topics in a sensible order, and which ones the learner has finished.", read_only=True)
+def lesson_library():
+    b, s = library(), load_progress()
+    return {"lessons": [{"id": l["id"], "title": l["title"], "goal": l["goal"], "steps": len(l["steps"]), "completed": s["lessons"].get(l["id"])} for l in b["lessons"]],
+            "more_topics": b["topics"], "hint": "For the further topics, build your own steps with start_lesson(steps=...)."}
+
+
+@tool("What the learner can already do. Give topic and level to record progress after practicing.", topic=field(S, "e.g. 'Sketch', 'Extrude', 'Pattern'"),
+          level=field(S, "How well", enum=["shown", "practiced", "confident"]), note=field(S, "What went well, what to repeat"))
+def learning_progress(topic=None, level=None, note=None):
+    s = load_progress()
+    if topic:
+        s["topics"][topic] = {"level": level or s["topics"].get(topic, {}).get("level", "shown"), "date": datetime.date.today().isoformat(), "note": note or s["topics"].get(topic, {}).get("note", "")}
+        save_progress(s)
+    return s
+
+
+server.tmpl("lesson", "Learn Creo: guides you through a topic live on the screen", lambda subject="": (
+    "Teach me Creo%s. First use learning_progress and lesson_library to see what I already know, tell me briefly what we will do and how long it takes, "
+    "then guide me live in Creo with start_lesson and wait_for_learner. Let me do the clicking, ask me a question along the way and check the result at the end." % (", topic: " + subject if subject else "")),
+    subject="What you want to learn, e.g. sketch or hole")
+server.tmpl("where_is", "Shows you a function directly in Creo", lambda function_name="": (
+    "Show me where to find “%s” in Creo: look it up with find_function, mark it with point_at and explain in two sentences what it is used for." % function_name), function_name="Name of the function")
+
+if __name__ == "__main__":
+    server.serve()
+    end_lesson()  # also restores the working directory and options
+    stage.wipe(with_panel=True) if stage.p else None

@@ -1,0 +1,959 @@
+#!/usr/bin/env python3
+"""creo-check - checks after the installation whether Creo works completely on Linux.
+
+  creo-check              check everything (takes a few minutes, do not use Creo meanwhile)
+  creo-check --quick      only installation, start, browser and Creoson
+  creo-check --only GROUP one group: creoson part file sketch app assembly sheetmetal
+                          simulation drawing
+  creo-check --parts      only let Creo build the missing test and practice parts
+
+User interface: every command is really triggered in Creo. Creo writes to its trail.txt whether
+it was accepted and which tool opened. Creoson: every function is called with a test part
+and the result is checked. At the end there is a report as a Markdown file.
+"""
+import ctypes, glob, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
+
+HOME = os.path.expanduser("~")
+HERE = os.path.dirname(os.path.realpath(__file__))
+BASE = os.environ.get("CREO_BASE", HOME + "/.local/share/creo13")
+TESTS = next((p for p in (HERE + "/tests", BASE + "/tests") if os.path.isdir(p)), None)
+PARTS = BASE + "/parts"  # built by Creo on this computer
+PORT = int(os.environ.get("CREOSON_PORT", "9056"))
+
+
+def sh(*a, **k):
+    return subprocess.run(a, capture_output=True, text=True, errors="replace", **k).stdout.strip()
+
+
+WORK = os.environ.get("CREO_WORKDIR") or (sh("xdg-user-dir", "DOCUMENTS") or HOME) + "/Creo"
+CHECK_DIR = WORK + "/creo-check"
+results = []  # (group, function, via, status, note)
+OK, FAILED, GRAY, WARN, NO_LICENSE = "ok", "FAILED", "not available", "note", "no license"
+COLOR = {OK: "\033[32m", FAILED: "\033[31m", GRAY: "\033[33m", WARN: "\033[33m", NO_LICENSE: "\033[33m"}
+
+
+def record(test_group, function_name, route, status, comment=""):
+    results.append((test_group, function_name, route, status, comment))
+    tint = COLOR[status] if sys.stdout.isatty() else ""
+    print("%s%-15s\033[0m %-10s %-34s %s" % (tint, status, route, function_name, comment) if tint
+          else "%-15s %-10s %-34s %s" % (status, route, function_name, comment), flush=True)
+
+
+# ---------------------------------------------------------------- Creoson
+session = None
+
+
+class CreosonError(Exception):
+    pass
+
+
+def call(command, function, _time_limit=60, /, **data):
+    d = {"command": command, "function": function, "data": data}
+    if session:
+        d["sessionId"] = session
+    r = urllib.request.Request("http://127.0.0.1:%d/creoson" % PORT, json.dumps(d).encode(),
+                               {"Content-Type": "application/json"})
+    a = json.loads(urllib.request.urlopen(r, timeout=_time_limit).read().decode("utf-8", "replace"))
+    if a["status"]["error"]:
+        raise CreosonError(a["status"].get("message") or "unknown error")
+    return a if function == "connect" else (a.get("data") or {})
+
+
+def connect_creoson():
+    global session
+    session = None
+    session = call("connection", "connect", 15)["sessionId"]
+    call("creo", "set_creo_version", version=13)
+
+
+# ---------------------------------------------------------------- Windows (X11)
+class _CM(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("se", ctypes.c_int),
+                ("d", ctypes.c_void_p), ("w", ctypes.c_ulong), ("mt", ctypes.c_ulong),
+                ("fmt", ctypes.c_int), ("l", ctypes.c_long * 5)]
+
+
+class _EV(ctypes.Union):
+    _fields_ = [("c", _CM), ("pad", ctypes.c_long * 24)]
+
+
+X = ctypes.CDLL("libX11.so.6")
+X.XOpenDisplay.restype = ctypes.c_void_p
+X.XInternAtom.restype = ctypes.c_ulong
+X.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+X.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+X.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+x_display = None
+# a window may disappear between finding and closing it
+_quiet = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda d, e: 0)
+X.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+X.XSetErrorHandler(ctypes.cast(_quiet, ctypes.c_void_p))
+
+
+def request_close(wid):
+    """Asks a window to close (like a click on the X)."""
+    global x_display
+    x_display = x_display or X.XOpenDisplay(None)
+    e = _EV()
+    e.c.type, e.c.w, e.c.fmt = 33, int(wid, 16), 32
+    e.c.mt = X.XInternAtom(x_display, b"WM_PROTOCOLS", 0)
+    e.c.l[0] = X.XInternAtom(x_display, b"WM_DELETE_WINDOW", 0)
+    X.XSendEvent(x_display, int(wid, 16), 0, 0, ctypes.byref(e))
+    X.XSync(x_display, 0)
+
+
+def wnd():
+    """Visible Creo windows with a title, except the main window: {id: title}"""
+    out = {}
+    for m in re.finditer(r'(0x[0-9a-f]+) "([^"]+)": \("([^"]*)"[^\n]*?\s(\d+)x(\d+)\+', sh("xwininfo", "-root", "-tree")):
+        wid, caption, wm_class, b, h = m.groups()
+        if not wm_class.lower().endswith(".exe") or int(b) < 60 or caption in ("Default IME", "ProeMainWindow"):
+            continue
+        if "Creo Parametric" in caption and int(b) > 900:
+            continue
+        if "IsViewable" in sh("xwininfo", "-id", wid):
+            out[wid] = caption
+    return out
+
+
+_replies = 0
+
+
+def ui_scale():
+    """Scaling of Creo's interface as set by install.sh"""
+    try:
+        with open(BASE + "/prefix/user.reg", encoding="utf-8", errors="replace") as f:
+            m = re.search(r'\[Control Panel\\\\Desktop\][^\[]*?"LogPixels"=dword:([0-9a-f]+)', f.read())
+    except OSError:
+        m = None
+    return int(m[1], 16) / 96 if m else 1.0
+
+
+SCALE = ui_scale()
+
+
+def dismiss(wid, caption):
+    """Closes a window; the old Menu Manager only closes through its last entry (Quit)."""
+    m = re.search(r"Width: (\d+)\s+Height: (\d+)", sh("xwininfo", "-id", wid))
+    send_input = lambda x, y: sh(sys.executable, TESTS + "/../tools/creo-click.py", wid, "c:%d,%d" % (x, y))
+    if m and re.match(r"Men.*Manager", caption):
+        send_input(int(m[1]) // 2, int(m[2]) - round(9 * SCALE))
+    elif m and re.search(r"(?i)confirm", caption):
+        global _replies
+        _replies += 1  # alternately “Yes” (next to “No”) and “OK” (next to “Cancel”)
+        send_input(int(m[1]) - round((84 if _replies % 2 else 143) * SCALE), int(m[2]) - round(23 * SCALE))
+    elif m and caption == "Error" and int(m[2]) < 130 * SCALE:  # a speech bubble that only closes with its own cross
+        request_close(wid)
+        send_input(int(m[1]) - round(26 * SCALE), round(29 * SCALE))
+    else:
+        request_close(wid)
+
+
+def main_window():
+    """Creo often has two main windows with the same title, one of them is invisible."""
+    for wid in re.findall(r'(0x[0-9a-f]+) "[^"]*Creo Parametric[^\n]*xtop[^\n]*\s[1-9]\d{3}x', sh("xwininfo", "-root", "-tree")):
+        if "IsViewable" in sh("xwininfo", "-id", wid):
+            return wid
+    return ""
+
+
+def press_key(name):
+    wid = main_window()
+    if wid:
+        sh(sys.executable, TESTS + "/../tools/creo-click.py", wid, "k:" + name)
+
+
+def window_size():
+    size = sh("xwininfo", "-id", main_window())
+    return tuple(int(re.search(x + r": (\d+)", size)[1]) for x in ("Width", "Height"))
+
+
+def click_view(x, y):
+    """A click into Creo's main window, as a fraction of its size"""
+    b, h = window_size()
+    sh(sys.executable, TESTS + "/../tools/creo-click.py", main_window(), "c:%d,%d" % (b * x, h * y))
+
+
+def build_test_parts():
+    """This repo contains no Creo files. Creo builds the parts itself, once."""
+    sys.path.insert(0, TESTS)
+    import build_parts
+    if build_parts.missing(PARTS):
+        print("Creo is building the test parts, this takes about 90 seconds. Please do not use Creo meanwhile.", flush=True)
+        build_parts.build(call, trail, window_size, lambda x, y: sh(sys.executable, TESTS + "/../tools/creo-click.py", main_window(), "c:%d,%d" % (x, y)), BASE, PARTS)
+    return sorted(glob.glob(PARTS + "/*.prt.1"))
+
+
+def clean_up():
+    for i in range(12):
+        f = wnd()
+        if not f:
+            return True
+        for wid, caption in f.items():
+            if i % 3 < 2 or re.search(r"(?i)confirm", caption):
+                dismiss(wid, caption)
+                continue
+            # some dialogs only close with their button: “Cancel” or “No” at the bottom right
+            m = re.search(r"Width: (\d+)\s+Height: (\d+)", sh("xwininfo", "-id", wid))
+            if m:
+                sh(sys.executable, TESTS + "/../tools/creo-click.py", wid, "c:%d,%d" % (int(m[1]) - round(60 * SCALE), int(m[2]) - round(24 * SCALE)))
+        time.sleep(0.5)
+    return False
+
+
+# ---------------------------------------------------------------- User interface
+def trail():
+    return max(glob.glob(WORK + "/trail.txt*") + glob.glob(CHECK_DIR + "/trail.txt*"), key=os.path.getmtime)
+
+
+CLOSE_SCRIPT = ("~ Activate `main_dlg_cur` `dashInst0.Quit`;~ Activate `main_dlg_cur` `dashInst0.stdbtn_2`;~ Activate `Odui_Dlg_00` `stdbtn_2`;"
+        "~ Activate `UI Message Dialog` `yes`;~ Activate `0_std_confirm` `OK`;")
+
+
+def run_macro(script, time_limit=8, dialogs=None):
+    """Runs a Creo macro and returns what Creo logged while doing so."""
+    t = trail()
+    offset = os.path.getsize(t)
+    done = threading.Event()
+
+    def send_script():
+        try:
+            call("interface", "mapkey", time_limit + 65, script=script)
+        except Exception:
+            pass
+        done.set()
+
+    threading.Thread(target=send_script, daemon=True).start()
+    start, prompted = time.time(), False
+    while time.time() - start < time_limit:
+        time.sleep(0.12)
+        if done.is_set() and time.time() - start > 0.5:
+            break
+        if time.time() - start > 1.2:
+            f = wnd()
+            if f and dialogs is not None:
+                dialogs.update(f.values())
+                save_images({w: t for w, t in f.items() if t == "Error"}, "error")
+                for wid, caption in f.items():
+                    dismiss(wid, caption)
+                time.sleep(0.4)
+            elif not f and time.time() - start > max(2.5, time_limit * 0.6):
+                press_key("Escape")  # Creo is waiting for input in the message line
+                prompted = True
+                time.sleep(0.8)
+    # Creo keeps working through the macro after the reply: wait until the log is quiet
+    extent, quiet_since = -1, time.time()
+    while time.time() - start < time_limit + 5 and time.time() - quiet_since < 0.6:
+        new = os.path.getsize(t)
+        if new != extent:
+            extent, quiet_since = new, time.time()
+        time.sleep(0.1)
+    f = wnd()
+    if prompted and dialogs is not None:
+        dialogs.add("Input prompt")
+    if dialogs is not None:
+        dialogs.update(f.values())
+        save_images({w: t for w, t in f.items() if t == "Error"}, "error")
+    clean_up()
+    done.wait(5)
+    with open(t, "rb") as d:
+        d.seek(offset)
+        return d.read().decode("utf-8", "replace"), done.is_set()
+
+
+def alive():
+    """Creo must really answer: while a tool is open or if it hangs, this call does not come back."""
+    if not sh("pgrep", "-x", "xtop.exe") or any(re.search("(?i)traceback", t) for t in wnd().values()):
+        return False
+    try:
+        return "dirname" in call("creo", "pwd", 20)
+    except Exception:
+        return False
+
+
+def options(text):
+    o = {}
+    for t in filter(None, text.split(";")):
+        k, _, v = t.partition("=")
+        o[k] = v or True
+    return o
+
+
+def table_rows(mode):
+    for z in open(TESTS + "/commands.tsv", encoding="utf-8"):
+        if z.strip() and not z.startswith("#"):
+            m, b, f, location, *rest = z.rstrip("\n").split("\t")
+            if m == mode:
+                yield b, f, location, options(rest[0] if rest else "")
+
+
+started_here = False
+restarts = 0
+
+
+def quit_creo():
+    subprocess.run([cmd("creoson"), "stop"], capture_output=True)
+    server = BASE + "/wine/bin/wineserver"
+    subprocess.run([server if os.path.exists(server) else "wineserver", "-k"],
+                   env=dict(os.environ, WINEPREFIX=BASE + "/prefix"), capture_output=True)
+    for _ in range(30):
+        if not sh("pgrep", "-x", "xtop.exe"):
+            break
+        time.sleep(1)
+    time.sleep(3)
+
+
+def restart():
+    """Quits a hanging Creo and restarts it, but only if it was started from here."""
+    global restarts
+    restarts += 1
+    if not started_here or restarts > 5:
+        raise SystemExit("Aborted: Creo no longer responds. Please close the open windows there and start again.")
+    print("Restarting Creo …", flush=True)
+    quit_creo()
+    for attempt in range(6):
+        try:
+            launch(True)
+            clean_up()
+            call("creo", "cd", 20, dirname=win(CHECK_DIR) + "/")
+            return
+        except (CreosonError, OSError):
+            time.sleep(5)  # right after the start Creo does not accept a connection yet
+    raise SystemExit("Aborted: Creo cannot be reached after the restart.")
+
+
+def save_images(open_windows, variant="hanging"):
+    """Picture of hanging windows and error messages for troubleshooting, saved next to the report."""
+    if open_windows:
+        time.sleep(0.6)  # let it draw first
+    for i, wid in enumerate(open_windows):
+        subprocess.run(["import", "-window", wid, "%s/%s_%d_%d.png" % (CHECK_DIR, variant, len(results), i)],
+                       capture_output=True, timeout=20)
+
+
+def check_command(test_group, cmd, name, o):
+    prelude = "~ Select `main_dlg_cur` `PHTLeft.AssyTree` 1 `T3 %s`;" % o["select"] if "select" in o else ""
+    if "ribbon_tab" in o:
+        prelude += "~ Activate `main_dlg_cur` `%s_control_btn` 1;" % o["ribbon_tab"]
+    dialogs = set()
+    leave = "~ Command `%s`;" % o["quit"] if "quit" in o else ""
+    log, done = run_macro(prelude + "~ Command `%s`;" % cmd + leave + ("" if "window" in o or "prompt" in o else CLOSE_SCRIPT), int(o.get("time_limit", 12)), dialogs)
+    if "prompt" in o:
+        press_key("Escape")
+        time.sleep(0.5)
+    if "ribbon_tab" in o:  # drawing tools wait for the first point
+        click_view(0.5, 0.5)
+        time.sleep(0.5)
+        for _ in range(3):
+            press_key("Escape")
+            time.sleep(0.5)
+        clean_up()
+    if "back" in o:
+        run_macro("~ Command `%s`;" % o["back"] + CLOSE_SCRIPT, 15, set())
+    caption = re.search(r"Feature title : ([^\r\n]*)", log)
+    messages = re.findall(r"!%C[EW]\S* ([^\r\n]*)", log)
+    shown = caption.group(1) if caption else ", ".join(sorted(dialogs))
+    comment = " | ".join(filter(None, [shown, messages[-1][:90] if messages else ""]))
+    open_now = wnd()
+    if open_now:
+        save_images(open_now)
+        record(test_group, name, "UI", WARN, "Window does not close automatically: " + ", ".join(open_now.values()))
+        return False
+    if not alive():
+        record(test_group, name, "UI", FAILED, "Creo no longer responds. " + comment)
+        return False
+    if "select" in o and "1 `T3 %s`" % o["select"] not in log:
+        record(test_group, name, "UI", FAILED, "The feature for this command is not in the Model Tree.")
+        return True
+    text = " ".join(re.findall(r"!\s+: ([^\r\n]*)", log))
+    license_notes = [z for z in [text] + messages if re.search(r"(?i)license (option|for)", z)]
+    if license_notes:
+        record(test_group, name, "UI", NO_LICENSE, license_notes[0][:120])
+    elif "Error" in dialogs:
+        record(test_group, name, "UI", WARN, "Creo shows a message. " + (text or comment)[:120])
+    elif "`%s`" % cmd in log or dialogs:
+        record(test_group, name, "UI", OK if done else WARN, comment if done else "stayed open. " + comment)
+    else:
+        record(test_group, name, "UI", GRAY, comment)
+    return True
+
+
+def prepare(g):
+    """Opens the matching test model."""
+    call("file", "open", file="testpart.prt", display=True, activate=True)
+    if g == "drawing":
+        for p in glob.glob(CHECK_DIR + "/check_drw_ui.drw*"):
+            os.remove(p)
+        call("drawing", "create", model="testpart.prt", drawing="check_drw_ui", template="a3_drawing", display=True, activate=True)
+    elif g == "assembly":
+        new_file("mmns_asm_design_abs.asm", "check_asm_ui")
+        call("file", "assemble", file="testpart.prt", into_asm="check_asm_ui.asm",
+            constraints=[{"type": "csys", "asmref": "ASM_DEF_CSYS", "compref": "PRT_CSYS_DEF"}])
+    elif g == "sheetmetal":
+        call("file", "open", file="testsheet.prt", display=True, activate=True)
+    time.sleep(1)
+
+
+def check_ui(mode):
+    prepare(mode)
+    for cmd, name, location, o in table_rows(mode):
+        if not check_command(mode, cmd, name, o):
+            restart()
+            prepare(mode)
+
+
+def check_sketch():
+    prepare("sketch")
+    rows = list(table_rows("sketch"))
+    for i in range(0, len(rows), 12):
+        part = rows[i:i + 12]
+        # edit an existing sketch: many commands need geometry
+        log, _ = run_macro("~ Select `main_dlg_cur` `PHTLeft.AssyTree` 1 `T3 9`;~ Command `ProCmdRedefine`;"
+                       + "".join("~ Command `%s`;" % b for b, *_ in part)
+                       + "~ Command `ProCmdSketQuit`;~ Activate `UI Message Dialog` `yes`;", 25, set())
+        for b, name, location, o in part:
+            record("sketch", name, "UI", OK if "`%s`" % b in log else GRAY)
+
+
+def simulation():
+    """Runs the finished study in the test part and checks whether the result shows up in color on the part."""
+    g, name = "simulation", "Live Simulation runs"
+    if not os.path.exists(BASE + "/prefix/drive_c/windows/system32/nvcuda.dll"):
+        record(g, name, "UI", GRAY, "not set up: ./install.sh --live-simulation")
+        return
+    call("file", "open", file="simulation.prt", display=True, activate=True)
+    time.sleep(3)
+    run_macro("~ Activate `main_dlg_cur` `page_discovery_control_btn` 1;", 20, set())
+    t = trail()
+    offset, start, log = os.path.getsize(t), time.time(), ""
+    call("interface", "mapkey", 90, script="~ Command `ProCmdSimLiveRun` 1;")
+    while time.time() - start < 90:
+        with open(t, "rb") as d:
+            d.seek(offset)
+            log = d.read().decode("utf-8", "replace")
+        if re.search(r'!%C\w\S* [^\r\n]*"Structure 1"', log):
+            break
+        time.sleep(0.5)
+    duration = time.time() - start
+    m = re.search(r'!%C(\w)\S* ([^\r\n]*"Structure 1"[^\r\n]*)', log)
+    if not m or m[1] != "I":
+        record(g, name, "UI", FAILED, m[2] if m else "no result after 90 s")
+        return
+    record(g, name, "UI", OK, "%.0f s" % duration)
+    time.sleep(3)
+    wid = main_window()
+    image = CHECK_DIR + "/live-simulation.png"
+    subprocess.run(["import", "-window", wid, image], capture_output=True, timeout=30)
+    # stress colors are strong (saturation around 0.5 and more), the gray part stays far below that
+    s = sh("convert", image, "-gravity", "center", "-crop", "20%x30%+0+0", "+repage", "-colorspace", "HSL",
+           "-channel", "G", "-separate", "-format", "%[fx:mean]", "info:")
+    try:
+        val = float(s)
+    except ValueError:
+        val = 0.0
+    record(g, "Stress colors on the part", "UI", OK if val > 0.4 else FAILED, "color saturation %.2f" % val)
+
+
+# ---------------------------------------------------------------- Creoson functions
+def write_block(full_path, a=100.0, b=60.0, c=20.0):
+    """Writes a block as a STEP file (for the import test)."""
+    z, n = [], [0]
+
+    def e(t):
+        n[0] += 1
+        z.append("#%d=%s;" % (n[0], t))
+        return "#%d" % n[0]
+
+    pt = lambda *p: e("CARTESIAN_POINT('',(%s))" % ",".join("%.6f" % x for x in p))
+    direction = lambda *p: e("DIRECTION('',(%s))" % ",".join("%.6f" % x for x in p))
+    corners = [(x, y, w) for x in (0, a) for y in (0, b) for w in (0, c)]
+    v = {p: e("VERTEX_POINT('',%s)" % pt(*p)) for p in corners}
+    edges = {}
+
+    def edge(p, q):
+        if (q, p) in edges:
+            return e("ORIENTED_EDGE('',*,*,%s,.F.)" % edges[(q, p)])
+        if (p, q) not in edges:
+            l = sum((s - t) ** 2 for s, t in zip(p, q)) ** 0.5
+            d = direction(*[(t - s) / l for s, t in zip(p, q)])
+            li = e("LINE('',%s,%s)" % (pt(*p), e("VECTOR('',%s,1.)" % d)))
+            edges[(p, q)] = e("EDGE_CURVE('',%s,%s,%s,.T.)" % (v[p], v[q], li))
+        return e("ORIENTED_EDGE('',*,*,%s,.T.)" % edges[(p, q)])
+
+    faces = []
+    for normal, corner_loop in (((0, 0, -1), [(0, 0, 0), (0, b, 0), (a, b, 0), (a, 0, 0)]),
+                            ((0, 0, 1), [(0, 0, c), (a, 0, c), (a, b, c), (0, b, c)]),
+                            ((0, -1, 0), [(0, 0, 0), (a, 0, 0), (a, 0, c), (0, 0, c)]),
+                            ((0, 1, 0), [(0, b, 0), (0, b, c), (a, b, c), (a, b, 0)]),
+                            ((-1, 0, 0), [(0, 0, 0), (0, 0, c), (0, b, c), (0, b, 0)]),
+                            ((1, 0, 0), [(a, 0, 0), (a, b, 0), (a, b, c), (a, 0, c)])):
+        lo = e("EDGE_LOOP('',(%s))" % ",".join(edge(corner_loop[i], corner_loop[(i + 1) % 4]) for i in range(4)))
+        bound = e("FACE_OUTER_BOUND('',%s,.T.)" % lo)
+        ref = (1, 0, 0) if normal[0] == 0 else (0, 1, 0)
+        plane = e("PLANE('',%s)" % e("AXIS2_PLACEMENT_3D('',%s,%s,%s)" % (pt(*corner_loop[0]), direction(*normal), direction(*ref))))
+        faces.append(e("ADVANCED_FACE('',(%s),%s,.T.)" % (bound, plane)))
+    solid = e("MANIFOLD_SOLID_BREP('Block',%s)" % e("CLOSED_SHELL('',(%s))" % ",".join(faces)))
+    mm = e("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))")
+    rad = e("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")
+    sr = e("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())")
+    tol = e("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-05),%s,'distance_accuracy_value','')" % mm)
+    context = e("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((%s))"
+            "GLOBAL_UNIT_ASSIGNED_CONTEXT((%s,%s,%s))REPRESENTATION_CONTEXT('',''))" % (tol, mm, rad, sr))
+    ax = e("AXIS2_PLACEMENT_3D('',%s,%s,%s)" % (pt(0, 0, 0), direction(0, 0, 1), direction(1, 0, 0)))
+    shape_rep = e("ADVANCED_BREP_SHAPE_REPRESENTATION('',(%s,%s),%s)" % (ax, solid, context))
+    app = e("APPLICATION_CONTEXT('automotive design')")
+    e("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,%s)" % app)
+    pr = e("PRODUCT('Block','Block','',(%s))" % e("PRODUCT_CONTEXT('',%s,'mechanical')" % app))
+    e("PRODUCT_RELATED_PRODUCT_CATEGORY('part','',(%s))" % pr)
+    pd = e("PRODUCT_DEFINITION('design','',%s,%s)" % (e("PRODUCT_DEFINITION_FORMATION('','',%s)" % pr),
+                                                     e("PRODUCT_DEFINITION_CONTEXT('part definition',%s,'design')" % app)))
+    e("SHAPE_DEFINITION_REPRESENTATION(%s,%s)" % (e("PRODUCT_DEFINITION_SHAPE('','',%s)" % pd), shape_rep))
+    with open(full_path, "w") as f:
+        f.write("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('block.stp','2026-01-01T00:00:00',"
+                "(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n" + "\n".join(z)
+                + "\nENDSEC;\nEND-ISO-10303-21;\n")
+
+
+def cs(name, command, function, verify=None, /, **data):
+    """Call a Creoson function and check the result."""
+    try:
+        r = call(command, function, 120, **data)
+        good = True if verify is None else verify(r)
+        record("creoson", "%s.%s" % (command, function), "Creoson", OK if good else FAILED, name if good else name + ": " + str(r)[:120])
+        return r
+    except Exception as ex:
+        record("creoson", "%s.%s" % (command, function), "Creoson", FAILED, name + ": " + str(ex)[:140])
+        return {}
+
+
+def file_written(ext, min_size=200):
+    return lambda r: any(os.path.getsize(p) >= min_size for p in glob.glob(CHECK_DIR + "/*")
+                         if re.sub(r"\.\d+$", "", p.lower()).endswith(ext))
+
+
+def templates():
+    return max(glob.glob(BASE + "/prefix/drive_c/Program Files/PTC/Creo */Common Files"))
+
+
+def win(p):
+    return p.replace(BASE + "/prefix/drive_c", "C:") if p.startswith(BASE + "/prefix/drive_c") else "Z:" + p
+
+
+def actual(ident, val):
+    return lambda r: str(r.get(ident, "")).lower() == str(val).lower()
+
+
+def has(ident, min_count=1):
+    return lambda r: len(r.get(ident) or []) >= min_count
+
+
+def creoson_basics():
+    cs("Change directory", "creo", "cd", dirname=win(CHECK_DIR) + "/")
+    cs("Read directory", "creo", "pwd", has("dirname"))
+    cs("Create folder", "creo", "mkdir", dirname="subfolder")
+    cs("List folders", "creo", "list_dirs", has("dirlist"), dirname="*")
+    cs("Delete folder", "creo", "rmdir", dirname="subfolder")
+    cs("List files", "creo", "list_files", has("filelist"), filename="*")
+    cs("Read option", "creo", "get_config", has("values"), name="pro_unit_length")
+    cs("Set option", "creo", "set_config", name="display_full_object_path", value="no")
+    f = cs("Read system color", "creo", "get_std_color", lambda r: "red" in r, color_type="letter")
+    if f:
+        cs("Set system color", "creo", "set_std_color", color_type="letter", red=int(f["red"]), green=int(f["green"]), blue=int(f["blue"]))
+    write_block(CHECK_DIR + "/block.stp")
+    cs("Import STEP", "interface", "import_file", has("file"), type="STEP", filename="block.stp", new_name="block", new_model_type="prt")
+
+
+def creoson_part():
+    t = "testpart.prt"
+    cs("Open part", "file", "open", has("files"), file=t, display=True, activate=True)
+    cs("Active model", "file", "get_active", actual("file", t))
+    cs("Is active", "file", "is_active", actual("active", True), file=t)
+    cs("File exists", "file", "exists", actual("exists", True), file=t)
+    cs("File info", "file", "get_fileinfo", has("file"), file=t)
+    cs("List session", "file", "list", has("files"))
+    cs("Display", "file", "display", file=t, activate=True)
+    cs("Refresh", "file", "refresh", file=t)
+    cs("Repaint", "file", "repaint", file=t)
+    cs("Regenerate", "file", "regenerate", file=t)
+    cs("Errors on opening", "file", "open_errors", actual("errors", False), file=t)
+    cs("Accuracy", "file", "get_accuracy", lambda r: r.get("accuracy"), file=t)
+    cs("Length unit", "file", "get_length_units", actual("units", "mm"), file=t)
+    cs("Mass unit", "file", "get_mass_units", has("units"), file=t)
+    cs("Unit system", "file", "get_unit_system", has("name"), file=t)
+    cs("Simplified representations", "file", "list_simp_reps", file=t)
+    cs("Set relations", "file", "relations_set", file=t, relations=["checkvalue = 2 * 21"])
+    cs("Read relations", "file", "relations_get", has("relations"), file=t)
+    cs("Clear relations", "file", "relations_set", file=t, relations=[])
+    cs("Set post-regeneration relations", "file", "postregen_relations_set", file=t, relations=["/* check"])
+    cs("Read post-regeneration relations", "file", "postregen_relations_get", file=t)
+    cs("Clear post-regeneration relations", "file", "postregen_relations_set", file=t, relations=[])
+    mat = sorted(glob.glob(templates() + "/creo_standards/material_database/*steel*.mtl")) or sorted(glob.glob(templates() + "/creo_standards/material_database/*.mtl"))
+    if mat:
+        m = os.path.basename(mat[0])[:-4]
+        cs("Load material (%s)" % m, "file", "load_material_file", file=t, dirname=win(os.path.dirname(mat[0])), material=m)
+        cs("Assign material", "file", "set_cur_material", file=t, material=m)
+        cs("Read material", "file", "get_cur_material", has("material"), file=t)
+        cs("List materials", "file", "list_materials", has("materials"), file=t)
+        cs("Materials (wildcard)", "file", "get_cur_material_wildcard", file=t)
+        cs("Material list (wildcard)", "file", "list_materials_wildcard", file=t)
+        r = cs("Calculate mass", "file", "massprops", lambda r: float(r.get("mass") or 0) > 0, file=t)
+        if r:
+            print("                Volume %.0f mm³, density %s" % (float(r["volume"]), r.get("density")))
+    cs("Overall size", "geometry", "bound_box", lambda r: r["xmax"] > r["xmin"], file=t)
+    s = cs("Surfaces", "geometry", "get_surfaces", has("surflist", 5), file=t)
+    if s.get("surflist"):
+        cs("Edges", "geometry", "get_edges", has("contourlist"), file=t, surface_ids=[s["surflist"][0]["surface_id"]])
+
+    p = "CHECK_PARAM"
+    cs("Set parameter", "parameter", "set", file=t, name=p, type="DOUBLE", value=12.5)
+    cs("Parameter exists", "parameter", "exists", actual("exists", True), file=t, name=p)
+    cs("Read parameter", "parameter", "list", lambda r: float(r["paramlist"][0]["value"]) == 12.5, file=t, name=p)
+    cs("Copy parameter", "parameter", "copy", file=t, name=p, to_name=p + "2")
+    cs("Designate parameter", "parameter", "set_designated", file=t, name=p, designate=True)
+    for n in (p, p + "2"):
+        cs("Delete parameter", "parameter", "delete", file=t, name=n)
+
+    d = cs("List dimensions", "dimension", "list", has("dimlist"), file=t)
+    cs("Dimensions in detail", "dimension", "list_detail", has("dimlist"), file=t)
+    if d.get("dimlist"):
+        # a diameter of the revolved body, is set back afterwards
+        m = next((x for x in d["dimlist"] if abs(float(x["value"]) - 320) < 0.01), d["dimlist"][0])
+        old = m["value"]
+        cs("Change dimension", "dimension", "set", file=t, name=m["name"], value=old + 10)
+        cs("Regenerate with new dimension", "file", "regenerate", file=t)
+        cs("Dimension verified", "dimension", "list", lambda r: abs(r["dimlist"][0]["value"] - old - 10) < 0.01, file=t, name=m["name"])
+        cs("Set dimension back", "dimension", "set", file=t, name=m["name"], value=old)
+        cs("Regenerate", "file", "regenerate", file=t)
+        try:
+            call("dimension", "show", file=t, name=m["name"], show=False)
+        except CreosonError:
+            pass  # was already hidden
+        cs("Show dimension", "dimension", "show", file=t, name=m["name"], show=True)
+        cs("Hide dimension", "dimension", "show", file=t, name=m["name"], show=False)
+
+    feats = cs("Features", "feature", "list", has("featlist", 4), file=t, inc_unnamed=True)
+    n = "TOP"
+    cs("Rename feature", "feature", "rename", file=t, name=n, new_name="CHECK_PLANE")
+    cs("Rename feature back", "feature", "rename", file=t, name="CHECK_PLANE", new_name=n)
+    cs("Set feature parameter", "feature", "set_param", file=t, name=n, param="CHECK", type="STRING", value="yes")
+    cs("Feature parameter exists", "feature", "param_exists", actual("exists", True), file=t, name=n, param="CHECK")
+    cs("Read feature parameters", "feature", "list_params", has("paramlist"), file=t, name=n)
+    cs("Delete feature parameter", "feature", "delete_param", file=t, name=n, param="CHECK")
+    cs("Read selection", "feature", "list_selected", file=t)
+
+    cs("List layers", "layer", "list", has("layers"), file=t)
+    cs("Layer exists", "layer", "exists", file=t, name="*")
+    cs("List views", "view", "list", has("viewlist"), file=t)
+    cs("Activate view", "view", "activate", file=t, name="FRONT")
+    cs("Save view", "view", "save", file=t, name="CHECKVIEW")
+    cs("Exploded states", "view", "list_exploded", file=t)
+    cs("Set note", "note", "set", file=t, name="CHECKNOTE", value="Hello")
+    cs("Read note", "note", "get", has("value"), file=t, name="CHECKNOTE")
+    cs("Note exists", "note", "exists", actual("exists", True), file=t, name="CHECKNOTE")
+    cs("List notes", "note", "list", has("itemlist"), file=t)
+    cs("Copy note", "note", "copy", file=t, name="CHECKNOTE", to_name="CHECKNOTE2")
+    for x in ("CHECKNOTE", "CHECKNOTE2"):
+        cs("Delete note", "note", "delete", file=t, name=x)
+
+    cs("Family table: instance", "familytable", "add_inst", file=t, instance="INSTANCE_A")
+    cs("Instance exists", "familytable", "exists", actual("exists", True), file=t, instance="INSTANCE_A")
+    cs("List instances", "familytable", "list", has("instances"), file=t)
+    cs("Has instances", "file", "has_instances", actual("exists", True), file=t)
+    cs("Instances of the file", "file", "list_instances", has("files"), file=t)
+    cs("Table header", "familytable", "get_header", file=t)
+    cs("Table row", "familytable", "get_row", file=t, instance="INSTANCE_A")
+    cs("Instance tree", "familytable", "list_tree", file=t)
+    cs("Parents", "familytable", "get_parents", file=t)
+    cs("Delete instance", "familytable", "delete_inst", file=t, instance="INSTANCE_A")
+    cs("Delete family table", "familytable", "delete", file=t)
+
+
+def creoson_export():
+    t = "testpart.prt"
+    cs("Activate part", "file", "display", file=t, activate=True)
+    for type_, ext in (("STEP", "stp"), ("IGES", "igs"), ("PV", "pvz"), ("NEUTRAL", "neu"), ("VRML", "wrl")):
+        cs("Export " + type_, "interface", "export_file", file_written(ext), type=type_, file=t, filename="export." + ext)
+    for type_, ext in (("JPEG", "jpg"), ("TIFF", "tiff"), ("BMP", "bmp"), ("EPS", "eps")):
+        cs("Image " + type_, "interface", "export_image", file_written(ext), type=type_, file=t, filename="image." + ext, height=5, width=7, dpi=100, depth=24)
+    cs("PDF of the part", "interface", "export_pdf", file_written("part.pdf", 1000), file=t, filename="part.pdf")
+    cs("3D PDF", "interface", "export_3dpdf", file_written("part3d.pdf", 1000), file=t, filename="part3d.pdf")
+    cs("Plot file", "interface", "plot", file=t, driver="POSTSCRIPT")
+    cs("Export program", "interface", "export_program", file=t)
+
+
+def new_file(tmpl, name):
+    """Copies a Creo template to the check folder and opens it."""
+    file_name = name + tmpl[-4:]
+    shutil.copy(glob.glob(templates() + "/templates/" + tmpl + "*")[0], CHECK_DIR + "/" + file_name + ".1")
+    cs("Open file: " + file_name, "file", "open", has("files"), dirname=win(CHECK_DIR), file=file_name, display=True, activate=True)
+    return call("file", "get_active").get("file", "")
+
+
+def creoson_assembly():
+    b = "check_asm.asm"
+    if new_file("mmns_asm_design_abs.asm", "check_asm") != b:
+        record("creoson", "Assembly", "Creoson", FAILED, "Could not create the assembly")
+        return
+    cs("Assemble part", "file", "assemble", file="testpart.prt", into_asm=b,
+       constraints=[{"type": "csys", "asmref": "ASM_DEF_CSYS", "compref": "PRT_CSYS_DEF"}])
+    cs("Assemble second part", "file", "assemble", file="block.prt", into_asm=b, package_assembly=True)
+    r = cs("Bill of materials", "bom", "get_paths", lambda r: len(r["children"]["children"]) >= 1, file=b, paths=True)
+    try:
+        cs("Position of a component", "file", "get_transform", lambda r: "origin" in r, asm=b, path=[int(x) for x in r["children"]["children"][0]["path"]])
+    except (KeyError, IndexError, TypeError):
+        record("creoson", "file.get_transform", "Creoson", FAILED, "no component path in the bill of materials")
+    cs("Regenerate", "file", "regenerate", file=b)
+    cs("Overall size of the assembly", "geometry", "bound_box", lambda r: r["xmax"] > r["xmin"], file=b)
+    cs("Save", "file", "save", file=b)
+
+
+def creoson_drawing():
+    z = "check_drw.drw"
+    cs("Create drawing", "drawing", "create", has("drawing"), model="testpart.prt", drawing="check_drw", template="a3_drawing", display=True, activate=True)
+    cs("Models of the drawing", "drawing", "list_models", has("files"), drawing=z)
+    cs("Current model", "drawing", "get_cur_model", has("file"), drawing=z)
+    cs("Add model", "drawing", "add_model", drawing=z, model="block.prt")
+    cs("Select model", "drawing", "set_cur_model", drawing=z, model="testpart.prt")
+    cs("General view", "drawing", "create_gen_view", drawing=z, view="CHECK_V1", model_view="FRONT", point={"x": 6, "y": 5}, scale=0.2)
+    cs("Projection view", "drawing", "create_proj_view", drawing=z, view="CHECK_V2", parent_view="CHECK_V1", point={"x": 11, "y": 5})
+    cs("Views", "drawing", "list_views", has("views", 2), drawing=z)
+    cs("Views in detail", "drawing", "list_view_details", has("views", 2), drawing=z)
+    cs("Read position", "drawing", "get_view_loc", lambda r: "x" in r, drawing=z, view="CHECK_V1")
+    cs("Set position", "drawing", "set_view_loc", drawing=z, view="CHECK_V1", point={"x": 6.5, "y": 5})
+    cs("Read scale", "drawing", "get_view_scale", lambda r: r.get("scale"), drawing=z, view="CHECK_V1")
+    cs("Set scale", "drawing", "scale_view", drawing=z, view="CHECK_V1", scale=0.25)
+    cs("Sheet of the view", "drawing", "get_view_sheet", actual("sheet", 1), drawing=z, view="CHECK_V1")
+    cs("Bounding box of the view", "drawing", "view_bound_box", lambda r: r["xmax"] > r["xmin"], drawing=z, view="CHECK_V1")
+    cs("Rename view", "drawing", "rename_view", drawing=z, view="CHECK_V2", new_view="CHECK_V3")
+    cs("Add sheet", "drawing", "add_sheet", drawing=z, position=0)
+    cs("Number of sheets", "drawing", "get_num_sheets", actual("num_sheets", 2), drawing=z)
+    cs("Select sheet", "drawing", "select_sheet", drawing=z, sheet=1)
+    cs("Current sheet", "drawing", "get_cur_sheet", actual("sheet", 1), drawing=z)
+    cs("Sheet size", "drawing", "get_sheet_size", has("size"), drawing=z, sheet=1)
+    cs("Sheet scale", "drawing", "get_sheet_scale", lambda r: r.get("scale"), drawing=z, sheet=1)
+    cs("Set sheet scale", "drawing", "scale_sheet", drawing=z, sheet=1, scale=0.25)
+    cs("Sheet format", "drawing", "get_sheet_format", drawing=z, sheet=1)
+    cs("Symbols", "drawing", "list_symbols", drawing=z)
+    cs("Regenerate sheet", "drawing", "regenerate_sheet", drawing=z, sheet=1)
+    cs("Regenerate drawing", "drawing", "regenerate", drawing=z)
+    cs("Delete sheet", "drawing", "delete_sheet", drawing=z, sheet=2)
+    cs("Drawing as PDF", "interface", "export_pdf", file_written("drawing.pdf", 2000), file=z, filename="drawing.pdf")
+    cs("Drawing as DXF", "interface", "export_file", file_written("drawing.dxf"), type="DXF", file=z, filename="drawing.dxf")
+    cs("Delete view", "drawing", "delete_view", drawing=z, view="CHECK_V3")
+    cs("Save", "file", "save", file=z)
+
+
+def creoson_cleanup():
+    os.makedirs(CHECK_DIR + "/backup", exist_ok=True)
+    cs("Rename", "file", "rename", actual("file", "block2.prt"), file="block.prt", new_name="block2", onlysession=True)
+    cs("Rename back", "file", "rename", actual("file", "block.prt"), file="block2.prt", new_name="block", onlysession=True)
+    cs("Backup", "file", "backup", lambda r: bool(glob.glob(CHECK_DIR + "/backup/*")), file="block.prt", target_dir=win(CHECK_DIR) + "/backup")
+    for f in ("check_drw.drw", "check_asm.asm", "testpart.prt", "block.prt"):
+        try:
+            call("file", "close_window", file=f)
+        except Exception:
+            pass
+    cs("Erase from session", "file", "erase", files=["check_drw.drw", "check_asm.asm", "testpart.prt", "block.prt"])
+
+
+# ---------------------------------------------------------------- Installation
+def installation():
+    g = "installation"
+    wine = BASE + "/wine/bin/wine"
+    record(g, "Wine", "System", OK if os.path.exists(wine) else WARN, sh(wine if os.path.exists(wine) else "wine", "--version"))
+    exe = glob.glob(BASE + "/prefix/drive_c/Program Files/PTC/Creo */Common Files/x86e_win64/obj/xtop.exe")
+    record(g, "Creo installed", "System", OK if exe else FAILED, exe[-1].split("/")[-5] if exe else "")
+    if not exe:
+        raise SystemExit("Creo is not installed.")
+    u = BASE + "/wine" + "/lib"
+    u = [p for p in glob.glob(u + "/**/x86_64-windows/user32.dll", recursive=True)]
+    good = bool(u) and b"IsWindowArranged" in open(u[0], "rb").read()
+    record(g, "Wine extension for the browser", "System", OK if good else FAILED)
+    so = BASE + "/creo-ports.so"
+    so = open(so, "rb").read() if os.path.exists(so) else b""
+    record(g, "Port redirection", "System", OK if so else WARN)
+    try:
+        r = open(BASE + "/prefix/user.reg", encoding="latin1").read()
+    except OSError:
+        r = ""
+    good = b"zbcefr.exe" in so and '"ClientSideGraphics"="N"' in r
+    record(g, "Browser stays visible", "System", OK if good else WARN, "" if good else "run ./install.sh --desktop")
+    v = BASE + "/prefix/drive_c/windows/system32/vcomp140.dll"
+    good = '"vcomp140"="native' in r and os.path.exists(v) and b"Wine builtin DLL" not in open(v, "rb").read()
+    record(g, "OpenMP for Generative Design", "System", OK if good else WARN, "" if good else "run ./install.sh --desktop")
+    try:
+        c = open(WORK + "/config.pro", encoding="utf-8", errors="replace").read().lower()
+    except OSError:
+        c = ""
+    good = b"glXSwapBuffers" in so and not re.search(r"^enable_opengl_fbo\s+no", c, re.M)
+    record(g, "3D view after switching documents", "System", OK if good else WARN, "" if good else "run ./install.sh --desktop")
+    w = BASE + "/prefix/drive_c/windows/"
+    good = os.path.exists(w + "dotnet48.installed.workaround") and os.path.exists(w + "system32/nvcuda.dll") and '"nvcuda"="native"' in r
+    record(g, "Live Simulation set up", "System", OK if good else GRAY, "" if good else "if needed: ./install.sh --live-simulation")
+    record(g, "License file present", "System", OK if glob.glob(BASE + "/prefix/drive_c/ProgramData/PTC/Licensing/*") else FAILED)
+    d = os.environ.get("XDG_DATA_HOME", HOME + "/.local/share") + "/applications/creo-parametric.desktop"
+    record(g, "Start menu entry", "System", OK if os.path.exists(d) else FAILED)
+    p = CHECK_DIR + "/filetype.prt.2"
+    open(p, "w").close()
+    type_ = sh("xdg-mime", "query", "filetype", p)
+    os.remove(p)
+    record(g, "File type .prt.2", "System", OK if "creo-part" in type_ else FAILED, type_)
+    record(g, "Settings (config.pro)", "System", OK if os.path.exists(WORK + "/config.pro") else WARN)
+    record(g, "Java for Creoson", "System", OK if glob.glob(BASE + "/java/jdk*/bin/java.exe") else FAILED)
+    record(g, "Creoson", "System", OK if os.path.exists(BASE + "/creoson/jshellnative.dll") else FAILED)
+
+
+def cmd(name):
+    return shutil.which(name) or (HERE + "/" + name)
+
+
+def launch(again=False):
+    """Starts Creo and Creoson if they are not running. Returns whether Creo was started from here."""
+    record = (lambda *a: None) if again else globals()["record"]
+    self_started = not sh("pgrep", "-x", "xtop.exe")
+    if self_started:
+        t = time.time()
+        subprocess.Popen([cmd("creo")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                         env=dict(os.environ, CREO_LANG="C.UTF-8"))  # English names in the parts and messages
+        while time.time() - t < 180:
+            if re.search(r'Creo Parametric[^\n]*xtop[^\n]*\s[1-9]\d{3}x', sh("xwininfo", "-root", "-tree")):
+                break
+            time.sleep(1)
+        else:
+            raise SystemExit("Creo has not started after 3 minutes.")
+        record("installation", "Creo starts", "System", OK, "%.0f s" % (time.time() - t))
+        time.sleep(12)
+    try:
+        connect_creoson()
+    except Exception:
+        subprocess.Popen([cmd("creoson")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(40):
+            time.sleep(1)
+            try:
+                connect_creoson()
+                break
+            except Exception:
+                pass
+        else:
+            raise SystemExit("Creoson cannot be reached.")
+    record("installation", "Creoson connected", "System", OK if alive() else FAILED)
+    open_now = sh("ss", "-ltnH", "sport", "=", ":%d" % PORT)
+    record("installation", "Creoson reachable only locally", "System", OK if "127.0.0.1" in open_now else FAILED)
+    if self_started:
+        proc_types = re.findall(r"zbcefr\.exe --type=([a-z-]+)", sh("ps", "-eo", "args"))
+        good = {"gpu-process", "renderer", "utility"} <= set(proc_types)
+        record("installation", "Built-in browser is running", "System", OK if good else FAILED, ", ".join(sorted(set(proc_types))))
+    return self_started
+
+
+def graphics_errors(since):
+    """NVIDIA reports errors of a program in the kernel log. Many of them make Creo hang."""
+    if not sh("journalctl", "-k", "-n", "1", "-q", "--no-pager"):
+        return  # no access to the log
+    n = len(re.findall(r"Xid[^\n]*name=xtop\.exe", sh("journalctl", "-k", "-q", "--no-pager", "--since", "@%d" % since)))
+    record("installation", "Graphics driver without errors", "System", FAILED if n else OK, "%d messages (Xid)" % n if n else "")
+
+
+def report(duration):
+    tgt = CHECK_DIR + "/report.md"
+    tally = {s: sum(e[3] == s for e in results) for s in COLOR}
+    with open(tgt, "w", encoding="utf-8") as f:
+        f.write("# Creo on Linux: check report\n\n%s, %d checks in %d min: %d ok, %d failed, %d not available, %d notes, %d without a license.\n" %
+                (time.strftime("%Y-%m-%d %H:%M"), len(results), duration / 60 + 1, tally[OK], tally[FAILED], tally[GRAY], tally[WARN], tally[NO_LICENSE]))
+        f.write("\n“Not available” means: Creo does not offer the command in this state, usually because a selection is missing.\n")
+        for g in dict.fromkeys(e[0] for e in results):
+            f.write("\n## %s\n\n| Function | Via | Result | Note |\n| --- | --- | --- | --- |\n" % g.capitalize())
+            for _, func, route, s, comment in (e for e in results if e[0] == g):
+                f.write("| %s | %s | %s | %s |\n" % (func, route, s, re.sub(r"[|\r\n]+", "/", comment)))
+    print("\n%d checks: %d ok, %d failed, %d not available, %d notes, %d without a license\nReport: %s" %
+          (len(results), tally[OK], tally[FAILED], tally[GRAY], tally[WARN], tally[NO_LICENSE], tgt))
+    return tally[FAILED]
+
+
+def wait_and_quit():
+    for _ in range(20):
+        if not sh("pgrep", "-x", "xtop.exe"):
+            break
+        time.sleep(1)
+    quit_creo()
+
+
+def only_parts():
+    self_started = launch(True)
+    try:
+        clean_up()
+        build_test_parts()
+        print("The parts are in %s." % PARTS)
+        return 0
+    except Exception as ex:
+        print("The parts could not be built: %s" % ex)
+        return 1
+    finally:
+        if self_started:
+            try:
+                call("connection", "stop_creo", 30)
+            except Exception:
+                pass
+            wait_and_quit()
+
+
+def main():
+    arg = sys.argv[1:]
+    if "-h" in arg or "--help" in arg:
+        print(__doc__)
+        return 0
+    only = arg[arg.index("--only") + 1:] if "--only" in arg else None
+    wanted = lambda g: "--quick" not in arg and (only is None or g in only)
+    if not TESTS:
+        raise SystemExit("Folder “tests” not found.")
+    start = time.time()
+    if "--parts" in arg:
+        return only_parts()
+    if os.path.isdir(CHECK_DIR):
+        shutil.rmtree(CHECK_DIR)
+    os.makedirs(CHECK_DIR)
+    installation()
+    global started_here
+    self_started = started_here = launch()
+    try:
+        clean_up()  # leftover message windows would block everything
+        time.sleep(1)
+        try:
+            call("creo", "cd", 20, dirname=win(CHECK_DIR) + "/")
+        except TimeoutError:
+            raise SystemExit("Creo is waiting for input. Please close the open tool there and start again.")
+        parts = build_test_parts() if "--quick" not in arg else []
+        for p in parts:
+            shutil.copy(p, CHECK_DIR)
+        if wanted("creoson"):
+            creoson_basics()
+            creoson_part()
+            creoson_export()
+            creoson_assembly()
+            creoson_drawing()
+            creoson_cleanup()
+            for p in parts:
+                shutil.copy(p, CHECK_DIR)
+        for g in ("part", "file", "sketch", "app", "assembly", "sheetmetal", "simulation", "drawing"):
+            if wanted(g):
+                check_sketch() if g == "sketch" else simulation() if g == "simulation" else check_ui(g)
+    except (KeyboardInterrupt, SystemExit) as ex:
+        print(ex)
+    except Exception as ex:
+        record("run", "Unexpected abort", "System", FAILED, "%s: %s" % (type(ex).__name__, ex))
+    finally:
+        graphics_errors(start)
+        failures = report(time.time() - start)
+        try:
+            call("creo", "cd", dirname=win(WORK) + "/")
+            if self_started:
+                call("connection", "stop_creo", 30)
+        except Exception:
+            pass
+        if self_started:
+            wait_and_quit()
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

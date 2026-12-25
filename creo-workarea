@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Usable area per monitor as "x, y, w, h, ..." in X11 pixels.
+
+Asks KWin for the real maximize area with a small script. If that does not
+work, the full monitor size is used. With only one monitor: no output.
+"""
+import re, subprocess, tempfile, time, os, uuid
+
+def run(*a):
+    return subprocess.run(a, capture_output=True, text=True, timeout=5).stdout
+
+mons = {}
+for m in re.finditer(r"^(\S+) connected (?:primary )?(\d+)x(\d+)\+(\d+)\+(\d+)", run("xrandr"), re.M):
+    mons[m[1]] = [int(m[4]), int(m[5]), int(m[2]), int(m[3])]
+if len(mons) < 2:
+    raise SystemExit
+
+def kwin():
+    tag = "creowa" + uuid.uuid4().hex[:8]
+    js = ('workspace.screens.forEach(s=>{const a=workspace.clientArea(KWin.MaximizeArea,s,workspace.currentDesktop);'
+          'const g=s.geometry;print("%s",s.name,g.x,g.y,g.width,a.x,a.y,a.width,a.height)})' % tag)
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        f.write(js)
+    try:
+        bus = ["busctl", "--user", "call", "org.kde.KWin"]
+        n = run(*bus, "/Scripting", "org.kde.kwin.Scripting", "loadScript", "ss", f.name, tag).split()[-1]
+        run(*bus, f"/Scripting/Script{n}", "org.kde.kwin.Script", "run")
+        time.sleep(0.4)
+        log = run("journalctl", "--user", "-n", "200", "-o", "cat", "--since", "-10s")
+        run(*bus, "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", tag)
+    finally:
+        os.unlink(f.name)
+    for m in re.finditer(tag + r" (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)", log):
+        if m[1] in mons:
+            gx, gy, gw, ax, ay, aw, ah = map(float, m.groups()[1:])
+            x, y, w, h = mons[m[1]]
+            k = w / gw
+            mons[m[1]] = [round(x + (ax - gx) * k), round(y + (ay - gy) * k), round(aw * k), round(ah * k)]
+
+try:
+    kwin()
+except Exception:
+    pass
+print(", ".join(str(v) for r in mons.values() for v in r))

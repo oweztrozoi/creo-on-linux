@@ -1,0 +1,238 @@
+# mode	command	function	location	options
+# Options: window (opens a dialog window of its own), select=N (select a feature in the Model Tree first: 5 Revolve 1, 7 Extrude 1, 9 Sketch 1), ribbon_tab=NAME (open this tab first), time_limit=S (wait up to this many seconds), back=COMMAND (needed to leave it again), quit=COMMAND (its own Cancel command), prompt (asks for a name in the message line), risk (loads its own programs/graphics)
+part	ProCmdFtExtrude	Extrude	Model > Shapes	
+part	ProCmdFtRevolve	Revolve	Model > Shapes	
+part	ProCmdFtLoft	Sweep	Model > Shapes	
+part	ProCmdFtSweptBlend	Swept Blend	Model > Shapes	
+part	ProCmdFtPBlend	Blend	Model > Shapes	
+part	ProCmdFtRBlend	Rotational Blend	Model > Shapes	
+part	ProCmdFtHelicalSweep	Helical Sweep	Model > Shapes > Sweep	
+part	ProCmdFt3dHlcSweep	Volume Helical Sweep	Model > Shapes > Sweep	
+part	ProCmdHole	Hole	Model > Engineering	
+part	ProCmdRound	Round	Model > Engineering	
+part	ProCmdChamferEdge	Edge Chamfer	Model > Engineering	
+part	ProCmdDraft	Draft	Model > Engineering	
+part	ProCmdShell	Shell	Model > Engineering	
+part	ProCmdProfRib	Profile Rib	Model > Engineering > Rib	
+part	ProCmdPlrib	Trajectory Rib	Model > Engineering > Rib	
+part	ProCmdCosmeticThread	Cosmetic Thread	Model > Engineering	
+part	ProCmdCosmeticSketch	Cosmetic Sketch	Model > Engineering	
+part	ProCmdCosmeticGroove	Cosmetic Groove	Model > Engineering	
+part	ProCmdToroidalBend	Toroidal Bend	Model > Engineering	
+part	ProCmdSpinalBend	Spinal Bend	Model > Engineering	
+part	ProCmdLattice	Lattice	Model > Engineering	risk
+part	ProCmdDatumPlane	Plane	Model > Datum	
+part	ProCmdDatumAxis	Axis	Model > Datum	
+part	ProCmdDatumPointGeneral	Point	Model > Datum	
+part	ProCmdDatumPointOffsetCSys	Offset Coordinate System	Model > Datum > Point	
+part	ProCmdDatumCsys	Coordinate System	Model > Datum	
+part	ProCmdFtCrvTp	Curve through Points	Model > Datum > Curve	
+part	ProCmdFtCrvEqn	Curve from Equation	Model > Datum > Curve	
+part	ProCmdDatumGraph	Graph	Model > Datum	prompt
+part	ProCmdDatumRefer	Reference	Model > Datum	
+part	ProCmdPattern	Pattern	Model > Editing	select=7
+part	ProCmdFtMirror	Mirror	Model > Editing	select=7
+part	ProCmdFtProject	Project	Model > Editing	
+part	ProCmdFtWrap	Wrap	Model > Editing	
+part	ProCmdFtOffset	Offset	Model > Editing	
+part	ProCmdFtRemoveSrf	Remove	Model > Editing	
+part	ProCmdFtFill	Fill	Model > Surfaces	
+part	ProCmdFtBndBlend	Boundary Blend	Model > Surfaces	
+part	ProCmdFreestyle	Style	Model > Surfaces	risk;quit=ProCmdFreeformQuit
+part	ProCmdSubdivision	Freestyle	Model > Surfaces	risk;quit=ProCmdSubdQuit
+part	ProCmdBooleanbodies	Boolean Operations	Model > Body	
+part	ProCmdBodySplit	Split/Trim Body	Model > Body	
+part	ProCmdRegenGrp	Regenerate	Model > Operations	
+part	ProCmdFeatReorder	Reorder	Model > Operations	select=7;window
+part	ProCmdNaMeasureDistance	Measure: Distance	Analysis > Measure	
+part	ProCmdNaMeasureLength	Measure: Length	Analysis > Measure	
+part	ProCmdNaMeasureAngle	Measure: Angle	Analysis > Measure	
+part	ProCmdNaMeasureDiameter	Measure: Diameter	Analysis > Measure	
+part	ProCmdNaMeasureArea	Measure: Area	Analysis > Measure	
+part	ProCmdNaMeasureVolume	Measure: Volume	Analysis > Measure	
+part	ProCmdNaModelProperties	Mass Properties	Analysis > Model Report	
+part	ProCmdNaModelShortEdge	Short Edge	Analysis > Model Report	
+part	ProCmdNaGeometry3DThick	Thickness	Analysis > Inspect Geometry	
+part	ProCmdNaGeometryDraftCheck	Draft Check	Analysis > Inspect Geometry	
+part	ProCmdNaGeometryCurvature	Curvature	Analysis > Inspect Geometry	
+part	ProCmdNaGeometryRadius	Radius	Analysis > Inspect Geometry	
+part	ProCmdNaGeometryReflection	Reflection	Analysis > Inspect Geometry	window
+part	ProCmdNaGeometryOffset	Offset Analysis	Analysis > Inspect Geometry	
+part	ProCmdNaGeometryDeviation	Deviation	Analysis > Inspect Geometry	
+part	ProCmdDToolsSens	Sensitivity Analysis	Analysis > Design Study	
+part	ProCmdDToolsOptim	Feasibility/Optimization	Analysis > Design Study	
+part	ProCmdDToolsStat	Statistical Design Study	Analysis > Design Study	
+part	ProCmdXsecPlanar	Section: Planar	View > Model Display	
+part	ProCmdXsecZone	Zone	View > Model Display	window
+part	ProCmdViewAppManager	Appearances Manager	Tools > Utilities	window
+part	ProCmdViewImageEditor	Image Editor	Tools > Utilities	
+part	ProCmdHatchPatDsgn	Hatch Designer	Tools > Utilities	
+part	ProCmdUtilAux	Auxiliary Applications	Tools > Utilities	
+part	ProCmdViewVisTool	Manage Views	View > Model Display	window
+part	ProCmdViewOrient	Reorient	View > Orientation	window
+part	ProCmdViewPerspectiveOnOff	Perspective View	View > Model Display	
+part	ProCmdViewDefault	Standard Orientation	View > Orientation	
+part	ProCmdViewRefit	Refit	View > Orientation	
+part	ProCmdEnvWireframe	Wireframe	View > Display Style	
+part	ProCmdEnvHidden	Hidden Line	View > Display Style	
+part	ProCmdEnvNoHidden	No Hidden	View > Display Style	
+part	ProCmdEnvShadedReflect	Shading With Reflections	View > Display Style	risk
+part	ProCmdEnvShaded	Shading	View > Display Style	
+part	ProCmdEnvShadedEdges	Shading With Edges	View > Display Style	
+part	ProCmdMmParams	Parameters	Tools > Model Intent	window
+part	ProCmdMmRels	Relations	Tools > Model Intent	window
+part	ProCmdMmFamTab	Family Table	Tools > Model Intent	window
+part	ProCmdMmModelProperties	Model Properties	File > Prepare	window
+part	ProCmdMmProgram	Program	Tools > Model Intent	window
+part	ProCmdInfoModel	Model Information	Tools > Investigate	risk
+part	ProCmdInfoFeatlist	Feature List	Tools > Investigate	risk
+part	ProCmdInfoProGRV	Reference Viewer	Tools > Investigate	window
+part	ProCmdMdlTreeSearch	Find	Tools > Investigate	window
+part	ProCmdInfoFeature	Feature Information	Tools > Investigate	select=7
+part	ProCmdInfoRegen	Model Player	Tools > Investigate	
+part	ProCmdInfoMsgLog	Message Log	Tools > Investigate	
+part	ProCmdUtilCompareMdlGeom	Compare Part: By Geometry	Tools > Investigate	
+part	ProCmdUtilMacros	Mapkeys	Tools > Utilities	
+part	ProCmdUtilPref	Options	File	
+part	ProCmdAnnotationFeat	Annotation Feature	Annotate	
+part	ProCmdInsMenuMgr3dDim	Dimension	Annotate	
+part	ProCmdDtlInsFreeNote	Note	Annotate	
+part	ProCmdIns3dGtolSpecTol	Geometric Tolerance	Annotate	
+part	ProCmdInsMenuMgr3dSfin	Surface Finish	Annotate	
+part	ProCmdIns3dSymCustom	Symbol	Annotate	
+part	ProCmdFlexMove	Move using Dragger	Flexible Modeling	
+part	ProCmdFlexPattern	Flexible Pattern	Flexible Modeling	
+part	ProCmdFlexsubst	Substitute	Flexible Modeling	
+part	ProCmdLocalFlex	FlexNet Publisher License Administration Guide	File > Help	
+part	ProCmdCreateEmptyBody	Create Empty Body	Model > Body	
+file	ProCmdModelNew	New	File	
+file	ProCmdModelOpen	Open	File	
+file	ProCmdModelSaveAs	Save a Copy	File > Save As	
+file	ProCmdModelBackup	Save a Backup	File > Save As	
+file	ProCmdModelRename	Rename	File > Manage File	
+file	ProCmdModelPrint	Print	File	risk
+file	ProCmdHelpSystem	Creo Parametric Help	File > Help	risk
+file	ProCmdHelpAboutProE	About Creo Parametric	File > Help	
+file	ProCmdHelpSysInfo	Hardware Check	File > Help	
+app	ProCmdViewGallery	Appearances	View > Appearance	risk;time_limit=30
+app	ProCmdPhotoRealRend	Render Studio	Applications > Rendering	risk;time_limit=60;back=ProCmdUtilAppPrtExit
+app	ProCmdCmaApp	Mold Analysis	Applications > Simulation	risk;time_limit=60;back=mdxma_CloseCMA
+app	ProCmdAppMechanica	Simulate	Applications > Simulation	risk;time_limit=60;back=ProCmdAppMechanicaExit
+app	ProCmdSimAim	Ansys Simulation	Applications > Simulation	risk;time_limit=60;back=ProCmdAppSimAimExit
+app	ProCmdSimGd	Generative Design	Applications > Engineering	risk;time_limit=60;back=ProCmdAppSimGdExit
+app	ProCmdUtilAppCFD	Flow Analysis	Applications > Simulation	risk;time_limit=60;back=ProCmdUtilAppPrtExit
+app	ProCmdUtilAppPrtWeld	Welding	Applications > Engineering	risk;time_limit=30;back=ProCmdUtilAppPrtExit
+app	ProCmdUtilAppPrtGDT	GD&T Advisor	Applications > GD&T	risk;time_limit=60;back=ProCmdUtilAppPrtExit
+app	ProCmdUtilAppEztol	EZ Tolerance Analysis	Applications	risk;time_limit=60
+sketch	ProCmdSketReferences	References	Sketch > Setup	
+sketch	ProCmdSketLine	Line Chain	Sketch > Sketching	
+sketch	ProCmdSketLine2Tng	Line Tangent	Sketch > Sketching > Line	
+sketch	ProCmdSketRectangle	Corner Rectangle	Sketch > Sketching	
+sketch	ProCmdSketSlantRectangle	Slanted Rectangle	Sketch > Sketching > Rectangle	
+sketch	ProCmdSketCenterRectangle	Center Rectangle	Sketch > Sketching > Rectangle	
+sketch	ProCmdSketParallelogram	Parallelogram	Sketch > Sketching > Rectangle	
+sketch	ProCmdSketCenterPoint	Circle	Sketch > Sketching	
+sketch	ProCmdSketCircCon	Circle: Concentric	Sketch > Sketching > Circle	
+sketch	ProCmdSketCir3Pnt	Circle: 3 Point	Sketch > Sketching > Circle	
+sketch	ProCmdSket3Point	Arc: 3-Point / Tangent End	Sketch > Sketching	
+sketch	ProCmdSketCenterEnds	Arc: Center and Ends	Sketch > Sketching > Arc	
+sketch	ProCmdSketArc3Tng	Arc: 3 Tangent	Sketch > Sketching > Arc	
+sketch	ProCmdSketArcConc	Arc: Concentric	Sketch > Sketching > Arc	
+sketch	ProCmdSketConic	Conic	Sketch > Sketching > Arc	
+sketch	ProCmdSketSlntEllipseCntr	Ellipse	Sketch > Sketching	
+sketch	ProCmdSketSpline	Spline	Sketch > Sketching	
+sketch	ProCmdSketCirFilletWConstr	Fillet	Sketch > Sketching	
+sketch	ProCmdSketEqualChamfer	Chamfer	Sketch > Sketching	
+sketch	ProCmdSketText	Text	Sketch > Sketching	
+sketch	ProCmdSketOffset	Offset	Sketch > Sketching	
+sketch	ProCmdSketOffsThicken	Thicken	Sketch > Sketching	
+sketch	ProCmdSketProject	Project	Sketch > Sketching	
+sketch	ProCmdSketCenterline	Centerline	Sketch > Sketching	
+sketch	ProCmdSketPoint	Point	Sketch > Sketching	
+sketch	ProCmdSketCoordSys	Coordinate System	Sketch > Sketching	
+sketch	ProCmdSketGeomCenterline	Geometry Centerline	Sketch > Datum	
+sketch	ProCmdSketGeomPoint	Geometry Point	Sketch > Datum	
+sketch	ProCmdSketConstructionMode	Construction Mode	Sketch > Sketching	
+sketch	ProCmdSketPalette	Palette	Sketch > Sketching	
+sketch	ProCmdEditDelSeg	Delete Segment	Sketch > Editing	
+sketch	ProCmdEditCorner	Corner	Sketch > Editing	
+sketch	ProCmdEditSplit	Divide	Sketch > Editing	
+sketch	ProCmdSketVerticalConstr	Vertical	Sketch > Constrain	
+sketch	ProCmdSketHorizConstr	Horizontal	Sketch > Constrain	
+sketch	ProCmdSketOrthogConstr	Perpendicular	Sketch > Constrain	
+sketch	ProCmdSketTangentConstr	Tangent	Sketch > Constrain	
+sketch	ProCmdSketMidPointConstr	Mid-point	Sketch > Constrain	
+sketch	ProCmdSketAlignConstr	Coincident	Sketch > Constrain	
+sketch	ProCmdSketSymmetryConstr	Symmetric	Sketch > Constrain	
+sketch	ProCmdSketEqualConstr	Equal	Sketch > Constrain	
+sketch	ProCmdSketParallelConstr	Parallel	Sketch > Constrain	
+sketch	ProCmdSketDimension	Dimension	Sketch > Dimension	
+sketch	ProCmdSketPerimeter	Perimeter	Sketch > Dimension	
+sketch	ProCmdSketBaseline	Baseline	Sketch > Dimension	
+sketch	ProCmdSketDimRef	Reference	Sketch > Dimension	
+sketch	ProCmdSketShadeClosedLoops	Shade Closed Loops	Sketch > Inspect	
+sketch	ProCmdSketHighOpenEnds	Highlight Open Ends	Sketch > Inspect	
+assembly	ProCmdCompAssem	Assemble	Model > Component	
+assembly	ProCmdCompCreate	Create	Model > Component	
+assembly	PMechCmdAsmDrag	Drag Components	Model > Component	window
+assembly	ProCmdCompMirror	Mirror Component	Model > Component	
+assembly	ProCmdFtExtrude	Extrude	Model > Cut & Surface	
+assembly	ProCmdHole	Hole	Model > Cut & Surface	
+assembly	ProCmdDatumPlane	Plane	Model > Datum	
+assembly	ProCmdViewVisTool	Manage Views	Model > Model Display	window
+assembly	ProCmdExplodeToggle	Exploded View	Model > Model Display	
+assembly	ProCmdViewEditPosition	Edit Position	Model > Model Display	
+assembly	ProCmdViewAppManager	Appearances Manager	View	window
+assembly	ProCmdInfoBom	Bill of Materials	Model > Investigate	risk
+assembly	ProCmdNaModelGlobalInterfe	Global Interference	Analysis > Inspect Geometry	
+assembly	ProCmdNaModelGlobalClearan	Global Clearance	Analysis > Inspect Geometry	
+assembly	ProCmdNaModelProperties	Mass Properties	Analysis	
+assembly	ProCmdMmFamTab	Family Table	Tools	window
+assembly	ProCmdUtilAppMech	Mechanism	Applications > Motion	risk;time_limit=40;back=ProCmdUtilAppAsm
+assembly	ProCmdUtilAppAnim	Animation	Applications > Motion	risk;time_limit=40;back=ProCmdUtilAppAsm
+assembly	ProCmdUtilAppAsmWeld	Welding	Applications > Engineering	risk;time_limit=30;back=ProCmdUtilAppAsm
+assembly	ProCmdUtilAppCable	Cabling	Applications > Engineering	risk;time_limit=30;back=ProCmdUtilAppAsm
+assembly	ProCmdUtilAppPipe	Piping	Applications > Engineering	risk;time_limit=30;back=ProCmdUtilAppAsm
+assembly	ProCmdUtilAppAsmMoldLayout	Mold Layout	Applications > Engineering	risk;time_limit=30;back=ProCmdUtilAppAsm
+drawing	ProCmdDwgViewGen	General View	Layout > Model Views	
+drawing	ProCmdDwgViewProj	Projection View	Layout > Model Views	
+drawing	ProCmdDwgViewDet	Detailed View	Layout > Model Views	
+drawing	ProCmdDwgViewAux	Auxiliary View	Layout > Model Views	
+drawing	ProCmdDwgViewRev	Revolved View	Layout > Model Views	
+drawing	ProCmdDwgShtAdd	New Sheet	Layout > Document	
+drawing	ProCmdDwgTblInsert	Table	Table > Table	
+drawing	ProCmdDwgTblFromFile	Table from File	Table > Table	
+drawing	ProCmdDwgTblRepeatRegion	Repeat Region	Table > Data	
+drawing	ProCmdDwgShowAllAnnots	Show Model Annotations	Annotate	
+drawing	ProCmdDwgCrStdNewRefDim	Dimension	Annotate	
+drawing	ProCmdDtlInsFreeNote	Note	Annotate	
+drawing	ProCmdDwgCrGtolSpecTol	Geometric Tolerance	Annotate	
+drawing	ProCmdDwgCreateSurfFin	Surface Finish	Annotate	
+drawing	ProCmdDwgCrSymInstCust	Symbol	Annotate	
+drawing	ProCmdDwgCreateBallon	Balloon Note	Annotate	
+drawing	ProCmdDwgCrSnapLine	Create Snap Line	Annotate	
+drawing	ProCmdDwgPubSettings	Settings	File	risk
+drawing	ProCmdQuickExport	Quick Export	File > Save As	risk;time_limit=30
+drawing	ProCmdExportPreview	Export	File > Save As	risk;time_limit=30;back=ProCmdDwgPubCloseExportPvw
+drawing	ProCmdDwgCeLine	Line	Sketch	ribbon_tab=page_CE_Sketch
+sheetmetal	ProCmdSmtWallFlatUnat	Planar	Sheetmetal > Walls	
+sheetmetal	ProCmdFtExtrudeWall	Extrude	Sheetmetal > Walls	
+sheetmetal	ProCmdSmtWallFlat	Flat	Sheetmetal > Walls	
+sheetmetal	ProCmdSmtWallFlange	Flange	Sheetmetal > Walls	
+sheetmetal	ProCmdSmtBend	Bend	Sheetmetal > Bends	
+sheetmetal	ProCmdSmtPlanarBend	Planar Bend	Sheetmetal > Bends	
+sheetmetal	ProCmdSmtUnbend	Unbend	Sheetmetal > Bends	
+sheetmetal	ProCmdSmtBendBack	Bend Back	Sheetmetal > Bends	
+sheetmetal	ProCmdSmtFlatPatMgr	Flat Pattern Manager	Sheetmetal > Bends	
+sheetmetal	ProCmdSmtRipEdge	Edge Rip	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtRipSrf	Surface Rip	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtRipConn	Rip Connect	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtCornRelief	Corner Relief	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtConversion	Conversion	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtForm	Die Form	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtPunchQuilt	Quilt/Body Form	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtSketchForm	Sketched Form	Sheetmetal > Engineering	
+sheetmetal	ProCmdSmtWallExtendNew	Extend	Sheetmetal > Editing	
+sheetmetal	ProCmdSmtJoinWalls	Join	Sheetmetal > Editing	
+sheetmetal	ProCmdSmtPrefDlg	Sheetmetal Preferences	File > Prepare	
+sheetmetal	ProCmdHole	Hole	Model > Engineering

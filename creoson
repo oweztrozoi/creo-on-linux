@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Starts the Creoson server (JSON interface to Creo) in the Wine environment of Creo.
+# Address: http://localhost:9056/creoson   Stop it with Ctrl+C or: creoson stop
+set -u
+BASE="${CREO_BASE:-$HOME/.local/share/creo13}"
+PORT="${CREOSON_PORT:-9056}"
+export WINEPREFIX="$BASE/prefix" WINEARCH=win64 WINEDEBUG="${WINEDEBUG:--all}"
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+WINEBIN="${CREO_WINE_BIN:-$BASE/wine/bin}"
+[ -x "$WINEBIN/wine" ] && export PATH="$WINEBIN:$PATH"
+
+if [ "${1:-}" = stop ]; then
+    pkill -f 'com[.]simplifiedlogic[.]nitro[.]jshell[.]MainServer' && echo "Creoson stopped."; exit 0
+fi
+JAVA="$(ls -d "$BASE"/java/jdk*/bin/java.exe 2>/dev/null | sort -V | tail -1)"
+COMMON="$(ls -d "$WINEPREFIX"/drive_c/Program\ Files/PTC/Creo\ */Common\ Files 2>/dev/null | sort -V | tail -1)"
+[ -n "$JAVA" ] || { echo "Java 25 for Windows is missing in $BASE/java" >&2; exit 1; }
+[ -e "$BASE/creoson/jshellnative.dll" ] || { echo "Creoson is missing in $BASE/creoson" >&2; exit 1; }
+
+win() { printf '%s' "$1" | sed -e "s|^$WINEPREFIX/drive_c|C:|" -e 's|/|\\|g'; }
+PROE_COMMON="$(win "$COMMON")"
+export PROE_COMMON PROE_ENV=x86e_win64
+export PRO_COMM_MSG_EXE="$PROE_COMMON\\x86e_win64\\obj\\pro_comm_msg.exe"
+export WINEPATH="$PROE_COMMON\\x86e_win64\\lib;$PROE_COMMON\\x86e_win64\\obj"
+
+# same redirection as for Creo, otherwise the two do not find each other;
+# also only reachable from this computer, because Creoson has no login
+[ -e "$BASE/creo-ports.so" ] && export LD_PRELOAD="$BASE/creo-ports.so" CREO_LOCAL_PORT="$PORT"
+
+cd "$BASE/creoson" || exit 1
+cp="."; for j in *.jar; do case "$j" in *javadoc*) ;; *) cp="$cp;$j" ;; esac; done
+cp="$cp;$PROE_COMMON\\text\\java\\pfcasync.jar"
+exec wine "$JAVA" -classpath "$cp" -Dsli.jlink.timeout=200 -Dsli.socket.port="$PORT" \
+    com.simplifiedlogic.nitro.jshell.MainServer

@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Private Wine variant for Creo: links to the system Wine, extended with missing functions.
+
+Creo's built-in browser (Chromium 146) calls IsWindowArranged from user32.dll. Wine 10
+does not have this function, and Chromium then aborts immediately. This script adds the
+export to a copy of user32.dll. The system Wine stays unchanged.
+
+Usage: creo-wine TARGET-DIR   (creates TARGET-DIR/bin/wine, does nothing if everything is up to date)
+"""
+import glob, os, shutil, struct, sys
+
+RETURN_FALSE = b"\x31\xc0\xc3"  # xor eax,eax; ret  ->  always returns FALSE
+MISSING = {"user32.dll": {b"IsWindowArranged": RETURN_FALSE}}
+
+
+def add_exports(source, tgt, new):
+    """Copies a 64-bit DLL and appends missing exports in a section of their own."""
+    d = bytearray(open(source, "rb").read())
+    pe = struct.unpack_from("<I", d, 0x3C)[0]
+    num, opt_size = struct.unpack_from("<H", d, pe + 6)[0], struct.unpack_from("<H", d, pe + 20)[0]
+    opt = pe + 24
+    if struct.unpack_from("<H", d, opt)[0] != 0x20B:
+        raise SystemExit(source + ": not a 64-bit DLL")
+    salign, falign = struct.unpack_from("<II", d, opt + 32)
+    head = opt + opt_size
+    parts = [struct.unpack_from("<8sIIIIIIHHI", d, head + 40 * i) for i in range(num)]
+
+    def location(rva):
+        for _, vs, va, rs, ro, *_r in parts:
+            if va <= rva < va + max(vs, rs):
+                return ro + rva - va
+        raise SystemExit("invalid address %x" % rva)
+
+    def text(rva):
+        o = location(rva)
+        return bytes(d[o:d.index(b"\0", o)])
+
+    exp_dir = opt + 112
+    erva, exp_size = struct.unpack_from("<II", d, exp_dir)
+    e = list(struct.unpack_from("<IIHHIIIIIII", d, location(erva)))
+    nf, nn = e[6], e[7]
+    funcs = list(struct.unpack_from("<%dI" % nf, d, location(e[8])))
+    names = list(struct.unpack_from("<%dI" % nn, d, location(e[9])))
+    ords = list(struct.unpack_from("<%dH" % nn, d, location(e[10])))
+    tab = [(text(n), n, o) for n, o in zip(names, ords)]
+    new = {k: v for k, v in new.items() if k not in {t[0] for t in tab}}
+    if not new:
+        shutil.copy2(source, tgt)
+        return []
+
+    rounded = lambda x, a: (x + a - 1) // a * a
+    va = rounded(max(t[2] + max(t[1], t[3]) for t in parts), salign)
+    # keep the old export range so that forwarders stay inside it
+    blob = bytearray(d[location(erva):location(erva) + exp_size])
+    blob[40:min(exp_size, 48)] = bytes(max(0, min(exp_size, 48) - 40))
+    in_old = lambda r: erva <= r < erva + exp_size
+    shift = lambda r: r - erva + va if in_old(r) else r
+    funcs = [shift(f) if f else 0 for f in funcs]
+    tab = [(t, shift(n), o) for t, n, o in tab]
+    code = bytearray()
+    for name, bytes_ in sorted(new.items()):
+        nrva = va + len(blob)
+        blob += name + b"\0"
+        tab.append((name, nrva, len(funcs)))
+        funcs.append(None)
+        code_offset = len(code)
+        code += bytes_ + b"\xcc" * (16 - len(bytes_) % 16)
+        funcs[-1] = ("code", code_offset)
+    tab.sort()
+    blob += bytes(-len(blob) % 8)
+    af = va + len(blob)
+    at = af + 4 * len(funcs)
+    ao = at + 4 * len(tab)
+    end_at = rounded(ao + 2 * len(tab), 16)  # code lies behind the export range
+    funcs = [end_at + f[1] if isinstance(f, tuple) else f for f in funcs]
+    blob += struct.pack("<%dI" % len(funcs), *funcs)
+    blob += struct.pack("<%dI" % len(tab), *[t[1] for t in tab])
+    blob += struct.pack("<%dH" % len(tab), *[t[2] for t in tab])
+    blob += bytes(end_at - va - len(blob))
+    e[4], e[6], e[7], e[8], e[9], e[10] = shift(e[4]), len(funcs), len(tab), af, at, ao
+    struct.pack_into("<IIHHIIIIIII", blob, 0, *e)
+    blob += code
+
+    new_head = head + 40 * num
+    if new_head + 40 > min(t[4] for t in parts if t[4]):
+        raise SystemExit(source + ": no room for another section")
+    d += bytes(-len(d) % falign)
+    raw_size = rounded(len(blob), falign)
+    struct.pack_into("<8sIIIIIIHHI", d, new_head, b".creo", len(blob), va, raw_size, len(d), 0, 0, 0, 0,
+                     0x60000020)
+    struct.pack_into("<H", d, pe + 6, num + 1)
+    struct.pack_into("<I", d, opt + 56, rounded(va + len(blob), salign))
+    struct.pack_into("<II", d, exp_dir, va, end_at - va)
+    d += blob + bytes(raw_size - len(blob))
+    with open(tgt, "wb") as f:
+        f.write(d)
+    return sorted(k.decode() for k in new)
+
+
+def main():
+    tgt = os.path.abspath(sys.argv[1])
+    candidates = [os.path.dirname(os.path.dirname(p)) for m in
+            ("/usr/lib/*/wine", "/usr/lib/wine", "/usr/lib64/wine", "/opt/wine-*/lib/wine", "/opt/wine-*/lib64/wine")
+            for p in glob.glob(m + "/x86_64-unix/ntdll.so")]
+    if not candidates:
+        raise SystemExit("No 64-bit Wine found.")
+    q = candidates[0]
+    current = "|".join("%d:%d" % (os.stat(q + p).st_mtime, os.stat(q + p).st_size)
+                     for p in ("/x86_64-unix/ntdll.so", "/x86_64-windows/user32.dll")) + "|2|" + q
+    stamp = tgt + "/stamp"
+    if os.path.exists(stamp) and open(stamp).read() == current:
+        return
+    loader = next((p for p in (q + "/wine", "/usr/bin/wine64", "/usr/bin/wine") if os.path.exists(p)
+                  and open(p, "rb").read(4) == b"\x7fELF"), None)
+    if not loader:
+        raise SystemExit("Wine launcher not found.")
+    shutil.rmtree(tgt, ignore_errors=True)
+    # same layout as the original, Wine looks for its data relative to itself
+    base_root = q[:q.index("/lib")]
+    lib = tgt + q[len(base_root):]
+    os.makedirs(tgt + "/share")
+    os.symlink(base_root + "/share/wine", tgt + "/share/wine")
+    for directory in ("x86_64-unix", "x86_64-windows", "i386-windows", "i386-unix"):
+        if not os.path.isdir(q + "/" + directory):
+            continue
+        os.makedirs(lib + "/" + directory)
+        for f in os.listdir(q + "/" + directory):
+            os.symlink(q + "/" + directory + "/" + f, lib + "/" + directory + "/" + f)
+    # ntdll.so and the launcher determine where Wine looks for its files: real copies
+    os.remove(lib + "/x86_64-unix/ntdll.so")
+    shutil.copy2(q + "/x86_64-unix/ntdll.so", lib + "/x86_64-unix/ntdll.so")
+    shutil.copy2(loader, lib + "/wine")
+    server = next(p for p in (q + "/wineserver", "/usr/bin/wineserver") if os.path.exists(p))
+    os.symlink(server, lib + "/wineserver")
+    for dll, new in MISSING.items():
+        os.remove(lib + "/x86_64-windows/" + dll)
+        print(dll, "extended with", add_exports(q + "/x86_64-windows/" + dll, lib + "/x86_64-windows/" + dll, new))
+    os.makedirs(tgt + "/bin")
+    with open(tgt + "/bin/wine", "w") as f:
+        f.write('#!/bin/sh\nd="$(dirname "$(dirname "$(readlink -f "$0")")")' + q[len(base_root):] + '"\n'
+                'export WINELOADER="$d/wine" WINESERVER="$d/wineserver"\nexec "$d/wine" "$@"\n')
+    os.chmod(tgt + "/bin/wine", 0o755)
+    os.symlink(server, tgt + "/bin/wineserver")
+    with open(stamp, "w") as f:
+        f.write(current)
+
+
+main()

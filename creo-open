@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Opens a file in the Creo that is already running. Usage: creo-open FILE   (creo calls this by itself)
+
+It does what you would do by hand: Ctrl+O, drop the file on the field "File name" of Creo's own Open
+window, Enter. This way it opens in a window of its own, also while an assembly or a drawing is active.
+"""
+import ctypes, os, re, subprocess, sys, time, urllib.parse
+from ctypes import c_char_p as TEXT, c_int as INT, c_long as LONG, c_ulong as ID, c_void_p as POINTER
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+BASE = os.environ.get("CREO_BASE", os.path.expanduser("~/.local/share/creo13"))
+CLICK = next((p for p in (HERE + "/tools/creo-click.py", BASE + "/tools/creo-click.py") if os.path.exists(p)), None)
+CLIENT_MESSAGE, SELECTION_REQUEST, SELECTION_NOTIFY, XA_ATOM = 33, 30, 31, 4
+
+
+class Message(ctypes.Structure):
+    _fields_ = [("type", INT), ("serial", ID), ("send_event", INT), ("display", POINTER), ("window", ID), ("name", ID), ("format", INT), ("data", LONG * 5)]
+
+
+class Request(ctypes.Structure):
+    _fields_ = [("type", INT), ("serial", ID), ("send_event", INT), ("display", POINTER), ("owner", ID), ("requestor", ID), ("selection", ID), ("target", ID),
+                ("property", ID), ("time", ID)]
+
+
+class Reply(ctypes.Structure):
+    _fields_ = [("type", INT), ("serial", ID), ("send_event", INT), ("display", POINTER), ("requestor", ID), ("selection", ID), ("target", ID), ("property", ID),
+                ("time", ID)]
+
+
+class Event(ctypes.Union):
+    _fields_ = [("type", INT), ("message", Message), ("request", Request), ("reply", Reply), ("pad", LONG * 24)]
+
+
+X = ctypes.CDLL("libX11.so.6")
+X.XOpenDisplay.restype, X.XOpenDisplay.argtypes = POINTER, [TEXT]
+X.XDefaultRootWindow.restype, X.XDefaultRootWindow.argtypes = ID, [POINTER]
+X.XInternAtom.restype, X.XInternAtom.argtypes = ID, [POINTER, TEXT, INT]
+X.XCreateSimpleWindow.restype, X.XCreateSimpleWindow.argtypes = ID, [POINTER, ID, INT, INT, INT, INT, INT, ID, ID]
+X.XSetSelectionOwner.argtypes = [POINTER, ID, ID, ID]
+X.XSendEvent.argtypes = [POINTER, ID, INT, LONG, POINTER]
+X.XChangeProperty.argtypes = [POINTER, ID, ID, ID, INT, INT, TEXT, INT]
+X.XPending.argtypes, X.XNextEvent.argtypes, X.XFlush.argtypes = [POINTER], [POINTER, POINTER], [POINTER]
+
+
+def fail(text):
+    print(text, file=sys.stderr)
+    try:
+        subprocess.run(["notify-send", "Creo", text])
+    except OSError:
+        pass
+    raise SystemExit(1)
+
+
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True, errors="replace").stdout
+
+
+def creo_windows():
+    """All windows of Creo, also minimized ones: {id: title}"""
+    found = {}
+    for wid in re.findall(r"0x[0-9a-f]+", sh("xprop", "-root", "_NET_CLIENT_LIST")):
+        info = sh("xprop", "-id", wid, "WM_CLASS", "_NET_WM_NAME", "WM_NAME")
+        title = re.search(r'WM_NAME\([^)]*\) = "(.*)"', info)
+        if '"xtop.exe"' in info and title:
+            found[wid] = title[1]
+    return found
+
+
+def wait_for(what, seconds):
+    end_at = time.time() + seconds
+    while time.time() < end_at:
+        r = what()
+        if r:
+            return r
+        time.sleep(0.2)
+
+
+def main_window():
+    return next((w for w, title in creo_windows().items() if re.search(r"(^| - )Creo Parametric(?!\?)", title)), None)
+
+
+class Drop:
+    """The sending side of a drag and drop (XDND) with one file"""
+
+    def __init__(self, path):
+        self.display = X.XOpenDisplay(None)
+        if not self.display:
+            fail("Cannot open the X display.")
+        self.root = X.XDefaultRootWindow(self.display)
+        self.me = X.XCreateSimpleWindow(self.display, self.root, 0, 0, 1, 1, 0, 0, 0)
+        self.uri = ("file://" + urllib.parse.quote(path) + "\r\n").encode()
+        self.list = self.atom("text/uri-list")
+        X.XSetSelectionOwner(self.display, self.atom("XdndSelection"), self.me, 0)
+
+    def atom(self, name):
+        return X.XInternAtom(self.display, name.encode(), 0)
+
+    def send(self, window, name, *data, to=None, mask=0):
+        e = Event()
+        e.message.type, e.message.window, e.message.name, e.message.format = CLIENT_MESSAGE, window, self.atom(name), 32
+        e.message.data[:] = (list(data) + [0] * 5)[:5]
+        X.XSendEvent(self.display, to or window, 0, mask, ctypes.byref(e))
+        X.XFlush(self.display)
+
+    def answer(self, name, seconds):
+        """Hands over the file when asked and waits for the message NAME. Returns whether Creo accepts."""
+        end_at = time.time() + seconds
+        while time.time() < end_at:
+            while X.XPending(self.display):
+                e = Event()
+                X.XNextEvent(self.display, ctypes.byref(e))
+                if e.type == SELECTION_REQUEST:
+                    q, r = e.request, Event()
+                    known = q.target == self.list
+                    if known:
+                        X.XChangeProperty(self.display, q.requestor, q.property, q.target, 8, 0, self.uri, len(self.uri))
+                    r.reply.type, r.reply.requestor, r.reply.selection, r.reply.target = SELECTION_NOTIFY, q.requestor, q.selection, q.target
+                    r.reply.property, r.reply.time = q.property if known else 0, q.time
+                    X.XSendEvent(self.display, q.requestor, 0, 0, ctypes.byref(r))
+                    X.XFlush(self.display)
+                elif e.type == CLIENT_MESSAGE and e.message.name == self.atom(name):
+                    return bool(e.message.data[1] & 1)
+            time.sleep(0.005)
+        return False
+
+    def on_name_field(self, wid):
+        """Moves up from the lower edge of the Open window. The first place that accepts a file is the field "File name"."""
+        window = int(wid, 16)
+        info = sh("xwininfo", "-id", wid)
+        x, y, w, h = (int(re.search(name + r":\s+(-?\d+)", info)[1]) for name in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"))
+        self.send(window, "XdndEnter", self.me, 5 << 24, self.list)
+        for up in range(10, int(h * 0.4), 6):
+            self.send(window, "XdndPosition", self.me, 0, (x + int(w * 0.42)) << 16 | (y + h - up), 0, self.atom("XdndActionCopy"))
+            if self.answer("XdndStatus", 1):
+                self.send(window, "XdndDrop", self.me)
+                return self.answer("XdndFinished", 5)
+        self.send(window, "XdndLeave", self.me)
+        return False
+
+
+def press(wid, key):
+    subprocess.run([sys.executable, CLICK, wid, "k:" + key], capture_output=True)
+
+
+def main():
+    if len(sys.argv) != 2 or not os.path.isfile(sys.argv[1]):
+        raise SystemExit(__doc__)
+    path = os.path.realpath(sys.argv[1])
+    name = os.path.basename(path)
+    if not CLICK:
+        fail("creo-click.py is missing. Please run ./install.sh --desktop.")
+    creo = wait_for(main_window, 60)  # Creo may still be starting
+    if not creo:
+        fail("Creo is running, but its window cannot be found.")
+    drop = Drop(path)
+    # Bring Creo to the front, otherwise it gets no keys
+    drop.send(int(creo, 16), "_NET_ACTIVE_WINDOW", 2, to=drop.root, mask=0x180000)
+    wait_for(lambda: int(creo, 16) == int((re.findall(r"0x[0-9a-f]+", sh("xprop", "-root", "_NET_ACTIVE_WINDOW")) or ["0"])[0], 16), 2)
+    before = creo_windows()
+    press(creo, "Control_L+o")
+    # Creo's notices, e.g. about a new version, can appear at the same moment. They all have "Creo" in the title, the Open window does not
+    dialog = wait_for(lambda: next((w for w, title in creo_windows().items() if w not in before and "Creo" not in title), None), 10)
+    if not dialog or not drop.on_name_field(dialog):
+        fail("Creo does not open %s now. Please finish the open tool or window in Creo and try again." % name)
+    press(dialog, "Return")
+    if not wait_for(lambda: dialog not in creo_windows(), 20):
+        fail("Creo did not accept %s. Its Open window shows why." % name)
+
+
+main()

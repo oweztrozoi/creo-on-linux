@@ -1,0 +1,2407 @@
+{
+ "lessons": [
+  {
+   "id": "tour",
+   "title": "Getting to know Creo",
+   "goal": "Use the window, Model Tree and view with confidence",
+   "part": {
+    "kind": "flange",
+    "name": "tour"
+   },
+   "steps": [
+    {
+     "text": "Welcome! At the top is the **ribbon** with all the tools. Each tab belongs to one task; for building you almost always need **Model**.",
+     "show": {
+      "region": "ribbon"
+     }
+    },
+    {
+     "text": "On the left is the **Model Tree**: every building step in order. Click **Revolve 1** and see what lights up in the model.",
+     "show": {
+      "text": "Revolve 1",
+      "area": "tree",
+      "note": "The base body"
+     },
+     "wait": {
+      "selection": true
+     },
+     "hint": "A single click on the name is enough."
+    },
+    {
+     "text": "Now the view. **Hold down the middle mouse button** (the mouse wheel) and drag: the model **rotates**.",
+     "wait": {
+      "view": "rotated"
+     },
+     "hint": "Press the wheel like a button, keep it pressed, move the mouse."
+    },
+    {
+     "text": "**Turn the mouse wheel** to **zoom**. Creo zooms in on the spot under your pointer.",
+     "wait": {
+      "view": "zoomed"
+     },
+     "hint": "Also works with `Ctrl` + middle mouse button and dragging up or down."
+    },
+    {
+     "text": "**Shift + middle mouse button** and drag: this **pans** the view.",
+     "wait": {
+      "view": "panned"
+     },
+     "hint": "Hold Shift first, then press the mouse wheel and drag."
+    },
+    {
+     "text": "Lost? `Ctrl+D` always brings back the standard view. Try it.",
+     "wait": {
+      "command": "ProCmdViewDefault"
+     },
+     "hint": "If nothing happens, another window still has the keyboard, for example the chat. Click once in Creo's title bar and then press `Ctrl+D`."
+    },
+    {
+     "text": "At the bottom, the **status bar** tells you what Creo wants from you next. If you get stuck, read there first.",
+     "show": {
+      "region": "status",
+      "note": "Creo's question to you is shown here"
+     }
+    },
+    {
+     "text": "Open the **View** tab. This is where you set how the model looks.",
+     "show": {
+      "text": "View",
+      "area": "tab"
+     },
+     "wait": {
+      "tab": "View"
+     }
+    },
+    {
+     "text": "And back to **Model**.",
+     "show": {
+      "text": "Model",
+      "area": "tab"
+     },
+     "wait": {
+      "tab": "Model"
+     }
+    },
+    {
+     "text": "Can't find a command? The **magnifying glass** at the top right helps: type the name and Creo shows you the button. That was the tour!",
+     "show": {
+      "symbol": "command search",
+      "note": "Command Search"
+     }
+    }
+   ]
+  },
+  {
+   "id": "first-part",
+   "title": "Your first part: a plate",
+   "goal": "Draw a sketch, dimension it and turn it into a solid with Extrude (120 × 80 × 20 mm)",
+   "part": {
+    "kind": "empty"
+   },
+   "steps": [
+    {
+     "text": "We are building a plate, **120 × 80 × 20 mm**. **Extrude** turns a flat sketch into a solid. Click **Extrude**.",
+     "show": {
+      "command": "ProCmdFtExtrude",
+      "note": "From sketch to solid"
+     },
+     "wait": {
+      "command": "ProCmdFtExtrude"
+     },
+     "hint": "**Model** tab, **Shapes** group, the big button."
+    },
+    {
+     "text": "Creo asks for the plane you want to draw on. Click **FRONT** in the Model Tree.",
+     "show": {
+      "text": "FRONT",
+      "area": "tree",
+      "note": "Sketch plane"
+     },
+     "wait": {
+      "tool": "Sketch"
+     },
+     "hint": "You can also click the plane's edge right in the model."
+    },
+    {
+     "text": "The sketcher is open. With **Sketch View** you look straight at your sketch plane.",
+     "show": {
+      "command": "ProCmdViewSketchView",
+      "text": "Sketch View",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdViewSketchView"
+     }
+    },
+    {
+     "text": "Now the rectangle: click the small arrow next to **Rectangle**, then **Center Rectangle**. It grows from the middle, so the part sits symmetrically.",
+     "show": {
+      "menu": "Rectangle",
+      "item": "Center Rectangle"
+     },
+     "wait": {
+      "command": "ProCmdSketCenterRectangle"
+     }
+    },
+    {
+     "text": "**1.** Click exactly on the **crossing point** of the dashed lines. **2.** Click diagonally away from it for the corner. **3.** Finish with a click of the **middle mouse button**. The size does not matter yet.",
+     "wait": {
+      "drawn": 2
+     },
+     "hint": "The pointer snaps to the crossing point. Press the middle button only after the second click."
+    },
+    {
+     "text": "Creo has already set two dimensions. **Double-click** the number for the **width**, type `120` and press **Enter**.",
+     "show": {
+      "dimension": "top",
+      "note": "Double-click, 120, Enter"
+     },
+     "wait": {
+      "input": 120
+     },
+     "hint": "If you can't hit the number, zoom in with the mouse wheel."
+    },
+    {
+     "text": "Same for the **height**: double-click, `80`, **Enter**.",
+     "show": {
+      "dimension": "bottom",
+      "note": "Double-click, 80, Enter"
+     },
+     "wait": {
+      "input": 80
+     }
+    },
+    {
+     "text": "The sketch is done. Close it with **OK**, the green check mark.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": "Sketch"
+     },
+     "hint": "The check mark is at the far right of the ribbon, under **Close**."
+    },
+    {
+     "text": "From the front you can't see the thickness. Press `Ctrl+D` for the standard view.",
+     "wait": {
+      "command": "ProCmdViewDefault"
+     },
+     "hint": "If nothing happens, another window still has the keyboard, for example the chat. Click once in Creo's title bar and then press `Ctrl+D`."
+    },
+    {
+     "text": "The orange preview shows the solid. Set the **Depth** to `20`: select the whole value in the field, type `20`, **Enter**.",
+     "show": {
+      "field": "Depth",
+      "note": "20 and Enter"
+     },
+     "wait": {
+      "input": 20
+     },
+     "hint": "Click in the field; `Ctrl+A` selects the whole value."
+    },
+    {
+     "text": "Looks good! **OK** creates the solid.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "Your first part is done, and the Model Tree now shows **Extrude 1**. Finally, **save** it.",
+     "show": {
+      "symbol": "save",
+      "note": "or Ctrl+S"
+     },
+     "wait": {
+      "command": "ProCmdModelSave"
+     }
+    },
+    {
+     "text": "Done! You will use the pattern **tool → plane → sketch → dimensions → OK** all the time in Creo."
+    }
+   ]
+  },
+  {
+   "id": "round",
+   "title": "Rounding edges",
+   "goal": "Select several edges at once and round them (R 10)",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "A plate with sharp corners; let's round them off. Click **Round**.",
+     "show": {
+      "command": "ProCmdRound"
+     },
+     "wait": {
+      "command": "ProCmdRound"
+     },
+     "hint": "**Model** tab, **Engineering** group. Click the word, not the small arrow."
+    },
+    {
+     "text": "Click the **edge** marked in orange.",
+     "show": {
+      "model": {
+       "edges": [
+        58
+       ]
+      },
+      "note": "This edge"
+     },
+     "wait": {
+      "picked": {
+       "edges": [
+        58
+       ]
+      }
+     },
+     "hint": "Move slowly over the edge: when it lights up, click. Zoom in with the mouse wheel if needed."
+    },
+    {
+     "text": "The other three corners should get the same radius. Hold down `Ctrl` and click them one after another.",
+     "show": {
+      "model": {
+       "edges": [
+        54,
+        56,
+        60
+       ]
+      }
+     },
+     "wait": {
+      "picked": {
+       "edges": [
+        54,
+        56,
+        60
+       ],
+       "all": true
+      }
+     },
+     "hint": "Without `Ctrl`, Creo creates a separate set with its own radius for each edge."
+    },
+    {
+     "text": "Set the **Radius** to `10` and press **Enter**.",
+     "show": {
+      "field": "Radius:",
+      "note": "10 and Enter"
+     },
+     "wait": {
+      "input": 10
+     },
+     "hint": "Click in the field, `Ctrl+A`, `10`, Enter."
+    },
+    {
+     "text": "Accept with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "Nice! All four depend on **one** radius: change it and they all change. **Chamfer** right next to it works the same way."
+    }
+   ]
+  },
+  {
+   "id": "hole-cut",
+   "title": "Cutting a hole",
+   "goal": "Sketch on a surface and remove material (Ø 30)",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "**Extrude** can also take material away. We will cut a hole 30 mm in diameter. Click **Extrude**.",
+     "show": {
+      "command": "ProCmdFtExtrude"
+     },
+     "wait": {
+      "command": "ProCmdFtExtrude"
+     }
+    },
+    {
+     "text": "This time we draw right on the part. Click the marked **surface**.",
+     "show": {
+      "model": {
+       "surfaces": [
+        48
+       ]
+      },
+      "note": "Draw on this surface"
+     },
+     "wait": {
+      "tool": "Sketch"
+     },
+     "hint": "Click anywhere inside the surface, not on an edge."
+    },
+    {
+     "text": "Look straight at it: **Sketch View**.",
+     "show": {
+      "text": "Sketch View",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdViewSketchView"
+     }
+    },
+    {
+     "text": "Choose **Circle**.",
+     "show": {
+      "text": "Circle",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketCenterPoint"
+     }
+    },
+    {
+     "text": "**1.** Click the **crossing point** of the dashed lines, **2.** click a little way off, **3.** click the **middle mouse button** to finish.",
+     "wait": {
+      "drawn": 2
+     }
+    },
+    {
+     "text": "**Double-click** the diameter, type `30`, **Enter**.",
+     "show": {
+      "dimension": "top",
+      "note": "Double-click, 30, Enter"
+     },
+     "wait": {
+      "input": 30
+     }
+    },
+    {
+     "text": "Close the sketch with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": "Sketch"
+     }
+    },
+    {
+     "text": "`Ctrl+D` for the standard view.",
+     "wait": {
+      "command": "ProCmdViewDefault"
+     },
+     "hint": "If nothing happens, another window still has the keyboard, for example the chat. Click once in Creo's title bar and then press `Ctrl+D`."
+    },
+    {
+     "text": "Right now this would become a post. Click **Remove Material**.",
+     "show": {
+      "text": "Remove Material",
+      "area": "ribbon"
+     },
+     "wait": {
+      "event": "remove_material_cb"
+     }
+    },
+    {
+     "text": "The purple arrow still points **away from the part**, where there is nothing to cut. Flip the direction.",
+     "show": {
+      "symbol": "flip depth direction",
+      "note": "Flip direction"
+     },
+     "wait": {
+      "event": "flip_pb"
+     },
+     "hint": "You can also click the purple arrow right in the model."
+    },
+    {
+     "text": "The cut is deeper than the plate is thick, so the hole goes all the way through. Finish with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "The hole is in! Threads and countersinks have their own tool, **Hole**, which is a good next topic.",
+     "show": {
+      "command": "ProCmdHole",
+      "note": "For standard holes"
+     }
+    }
+   ]
+  },
+  {
+   "id": "edit-dimensions",
+   "title": "Changing dimensions later",
+   "goal": "Understand what parametric means: change a dimension and the model updates",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "Creo remembers every dimension. First select the building step: click **Extrude 1** in the Model Tree.",
+     "show": {
+      "text": "Extrude 1",
+      "area": "tree",
+      "note": "The plate is made of this"
+     },
+     "wait": {
+      "selection": true
+     }
+    },
+    {
+     "text": "Now **double-click** the plate in the model and its dimensions appear.",
+     "show": {
+      "model": {
+       "surfaces": [
+        48
+       ]
+      },
+      "note": "Double-click"
+     },
+     "wait": {
+      "message": "items such as Dimension"
+     },
+     "hint": "Click twice quickly on the same spot. If nothing appears, select **Extrude 1** in the Model Tree again."
+    },
+    {
+     "text": "**Double-click** the `120`, type `150` and press **Enter**.",
+     "show": {
+      "dimension": "top",
+      "note": "Double-click, 150, Enter"
+     },
+     "wait": {
+      "input": 150
+     },
+     "hint": "Hit the number itself, not the dimension line."
+    },
+    {
+     "text": "The plate grows right away. Now click **empty space** next to the model and Creo finishes calculating the part.",
+     "wait": {
+      "message": "regeneration"
+     },
+     "hint": "The first click only closes the **Dimension** tab. Then click empty space once more."
+    },
+    {
+     "text": "The plate is now 150 mm long without any redrawing. Everything that depends on this dimension moves with it."
+    }
+   ]
+  },
+  {
+   "id": "live-simulation",
+   "title": "Live Simulation: will it hold?",
+   "goal": "Run a prepared study and read the color plot",
+   "part": {
+    "kind": "simulation"
+   },
+   "steps": [
+    {
+     "text": "This part already has a material, a support and a force. Open the **Live Simulation** tab.",
+     "show": {
+      "text": "Live Simulation",
+      "area": "tab"
+     },
+     "wait": {
+      "tab": "Live Simulation"
+     }
+    },
+    {
+     "text": "Start the calculation with **Simulate**.",
+     "show": {
+      "text": "Simulate",
+      "area": "ribbon"
+     },
+     "wait": {
+      "message": "simulation study.*complete"
+     },
+     "hint": "This takes about 6 seconds; your graphics card does the work."
+    },
+    {
+     "text": "**Red** means high stress, **blue** means almost none. Rotate the model and find the red spot: that is where it fails first.",
+     "wait": {
+      "view": "rotated"
+     }
+    },
+    {
+     "text": "Compare the highest value on the scale with the **yield stress** of your material. If it is well below that, the part holds."
+    }
+   ]
+  },
+  {
+   "id": "sketch",
+   "title": "Sketching with constraints",
+   "goal": "Fully define a sketch with constraints and control it with a few dimensions",
+   "part": {
+    "kind": "empty"
+   },
+   "steps": [
+    {
+     "text": "A good sketch is **fully defined**: nothing can slip any more. You will practice this on an angle profile. Click **Extrude**.",
+     "show": {
+      "command": "ProCmdFtExtrude"
+     },
+     "wait": {
+      "command": "ProCmdFtExtrude"
+     },
+     "hint": "**Model** tab, **Shapes** group, the big button."
+    },
+    {
+     "text": "Choose the sketch plane: click **FRONT** in the Model Tree.",
+     "show": {
+      "text": "FRONT",
+      "area": "tree",
+      "note": "Sketch plane"
+     },
+     "wait": {
+      "tool": "Sketch"
+     },
+     "hint": "You can also click the plane's edge right in the model."
+    },
+    {
+     "text": "Look straight at it: **Sketch View**.",
+     "show": {
+      "text": "Sketch View",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdViewSketchView"
+     }
+    },
+    {
+     "text": "Choose **Line**. It lets you chain as many segments as you like.",
+     "show": {
+      "text": "Line",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketLine"
+     },
+     "hint": "Click the word, not the small arrow."
+    },
+    {
+     "text": "Click a thick **L**: the **crossing point**, far to the **right**, a bit **up**, back to the **left**, far **up**, **left** to the vertical line, back to the **crossing point**. Then click the **middle mouse button** **twice**.",
+     "wait": {
+      "drawn": 7,
+      "middle": 2
+     },
+     "hint": "Small symbols for horizontal and vertical appear at the pointer. These are already constraints; Creo sets them itself as you draw. `Ctrl+Z` undoes steps."
+    },
+    {
+     "text": "There are four pale dimensions. Creo only guessed them; they are **weak**. Instead of typing them all in, you say what belongs together: choose **Equal**.",
+     "show": {
+      "text": "Equal",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketEqualConstr"
+     },
+     "hint": "**Constrain** group, on the right."
+    },
+    {
+     "text": "Click the long **bottom** line and the long **left** line, then the **middle mouse button**. After that the two **short ends** of the L and the **middle mouse button** **twice**.",
+     "wait": {
+      "drawn": 4,
+      "middle": 2
+     },
+     "hint": "Both legs become equally long and equally thick. Hit the lines near the middle rather than at the ends."
+    },
+    {
+     "text": "Two constraints, two dimensions fewer! **Double-click** the **long** dimension, type `60`, **Enter**.",
+     "wait": {
+      "input": 60
+     }
+    },
+    {
+     "text": "The thickness is still missing. This time you place the dimension yourself: choose **Dimension**.",
+     "show": {
+      "text": "Dimension",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketDimension"
+     },
+     "hint": "The big button on the right, next to the constraints."
+    },
+    {
+     "text": "Click the **short end** at the far right, then click the **middle mouse button** a little to the right of it: that is where the dimension goes. Type `10`, **Enter**.",
+     "wait": {
+      "input": 10
+     },
+     "hint": "The left button picks what is measured, the middle one places the dimension. If the number field is already gone, end **Dimension** with the middle button and double-click the number."
+    },
+    {
+     "text": "Dimensions you set yourself are **strong** and stay. No pale dimension is left, so the sketch is fully defined: **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": "Sketch"
+     }
+    },
+    {
+     "text": "`Ctrl+D` for the standard view.",
+     "wait": {
+      "command": "ProCmdViewDefault"
+     },
+     "hint": "If nothing happens, another window still has the keyboard, for example the chat. Click once in Creo's title bar and then press `Ctrl+D`."
+    },
+    {
+     "text": "How long should the profile be? Set the **Depth** to `100` and press **Enter**.",
+     "show": {
+      "field": "Depth",
+      "note": "100 and Enter"
+     },
+     "wait": {
+      "input": 100
+     },
+     "hint": "Click in the field, `Ctrl+A`, `100`, Enter."
+    },
+    {
+     "text": "Finish with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "An angle profile with just two sketch dimensions! Remember: fix the shape with **constraints** first, then add only the dimensions that matter. **Revolve** is a good next step."
+    }
+   ]
+  },
+  {
+   "id": "revolve",
+   "title": "Revolve: a stepped shaft",
+   "goal": "Sketch half a cross-section and revolve it around a centerline into a shaft (Ø 30 and Ø 20, 70 mm long)",
+   "part": {
+    "kind": "empty"
+   },
+   "steps": [
+    {
+     "text": "Round parts such as shafts are built with **Revolve**: you draw half the cross-section and Creo turns it once around an axis. Click **Revolve**.",
+     "show": {
+      "command": "ProCmdFtRevolve"
+     },
+     "wait": {
+      "command": "ProCmdFtRevolve"
+     },
+     "hint": "**Model** tab, **Shapes** group, right next to the big **Extrude** button."
+    },
+    {
+     "text": "Creo needs a sketch plane again. Click **FRONT** in the Model Tree.",
+     "show": {
+      "text": "FRONT",
+      "area": "tree",
+      "note": "Sketch plane"
+     },
+     "wait": {
+      "tool": "Sketch"
+     },
+     "hint": "You can also click the plane's edge right in the model."
+    },
+    {
+     "text": "Look straight at it: **Sketch View**.",
+     "show": {
+      "text": "Sketch View",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdViewSketchView"
+     }
+    },
+    {
+     "text": "First the axis of revolution. In the **Datum** group on the left, click **Centerline**. With the axis already there, Creo turns the heights straight into diameters.",
+     "show": {
+      "text": "Centerline",
+      "area": "ribbon",
+      "note": "The left one, under Datum"
+     },
+     "wait": {
+      "event": "ProCmdSket(Geom)?Centerline"
+     },
+     "hint": "Further right, in the **Sketching** group, there is another **Centerline**. That one is only meant as a construction line."
+    },
+    {
+     "text": "**1.** Click the **crossing point** of the dashed lines. **2.** Click a little to the right of it on the **horizontal** dashed line. **3.** Finish with the **middle mouse button**.",
+     "wait": {
+      "drawn": 2
+     },
+     "hint": "A centerline is infinitely long; the second click only sets the direction."
+    },
+    {
+     "text": "Now the outline. Choose **Line**; it chains several segments together.",
+     "show": {
+      "text": "Line",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketLine"
+     },
+     "hint": "Click the word, not the small arrow."
+    },
+    {
+     "text": "Click a staircase **above** the axis: crossing point, **up**, far to the **right**, a bit **down**, a little to the **right**, down **onto the axis**, back to the **crossing point**. Then click the **middle mouse button** **twice**.",
+     "wait": {
+      "drawn": 7,
+      "middle": 2
+     },
+     "hint": "The area fills with color as soon as the outline is closed. The first middle click ends the chain, the second ends the tool. `Ctrl+Z` undoes steps."
+    },
+    {
+     "text": "The shape is right, now the size. **Double-click** the **topmost** dimension, the length of the thick step: `40`, **Enter**. With the first dimension the whole sketch grows or shrinks along.",
+     "show": {
+      "dimension": "top",
+      "note": "Double-click, 40, Enter"
+     },
+     "wait": {
+      "input": 40
+     },
+     "hint": "If you can't hit the number, zoom in with the mouse wheel."
+    },
+    {
+     "text": "Same for the length of the **thin** step to the right: double-click, `30`, **Enter**.",
+     "show": {
+      "dimension": "right",
+      "note": "Double-click, 30, Enter"
+     },
+     "wait": {
+      "input": 30
+     }
+    },
+    {
+     "text": "The vertical dimensions go right across the axis; these are the **diameters**. Their numbers sit exactly on the axis. **Double-click** the **left** one, type `30`, **Enter**.",
+     "wait": {
+      "input": 30
+     },
+     "hint": "Zoom in close with the mouse wheel and the number is easier to hit. Creo zooms in where the pointer is."
+    },
+    {
+     "text": "And the **right** diameter at the thin end: double-click, `20`, **Enter**.",
+     "wait": {
+      "input": 20
+     },
+     "hint": "Zoom in close with the mouse wheel and the number is easier to hit. Creo zooms in where the pointer is."
+    },
+    {
+     "text": "Four dimensions, that is all this outline needs. Close the sketch with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": "Sketch"
+     },
+     "hint": "If Creo complains about an open outline, the last click back on the crossing point is usually missing."
+    },
+    {
+     "text": "Creo has already entered your centerline as the axis (**Internal CL**) and revolves a full 360 degrees. That is right, so **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "Done! With `Ctrl+D` you see your shaft in 3D. Remember: **half cross-section + axis = revolved part**. **Chamfer** for the sharp ends is a good next step.",
+     "hint": "If nothing happens, another window still has the keyboard, for example the chat. Click once in Creo's title bar and then press `Ctrl+D`."
+    }
+   ]
+  },
+  {
+   "id": "pattern-mirror",
+   "title": "Pattern and mirror",
+   "goal": "Turn one pin into three and mirror them to the other side",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "You draw identical pins only **once**; Creo copies the rest. For the first one, click **Extrude**.",
+     "show": {
+      "command": "ProCmdFtExtrude"
+     },
+     "wait": {
+      "command": "ProCmdFtExtrude"
+     }
+    },
+    {
+     "text": "The pin should stand on this **surface**. Click it.",
+     "show": {
+      "model": {
+       "surfaces": [
+        48
+       ]
+      },
+      "note": "Draw on this surface"
+     },
+     "wait": {
+      "tool": "Sketch"
+     },
+     "hint": "Click anywhere inside the surface, not on an edge."
+    },
+    {
+     "text": "A circle also works without **Sketch View**; you simply draw on the plate at an angle. Choose **Circle**.",
+     "show": {
+      "text": "Circle",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketCenterPoint"
+     },
+     "hint": "If you would rather look straight at it, click **Sketch View** first. `Ctrl+D` brings you back later."
+    },
+    {
+     "text": "**1.** Click the **horizontal dashed line**, a little to the **left** of the center. **2.** Click close by to set the size. **3.** Finish with the **middle mouse button**.",
+     "wait": {
+      "drawn": 2
+     },
+     "hint": "The pointer snaps to the line. How far left does not matter, just not in the center. If another circle is still attached to the pointer afterwards, press the middle button a second time."
+    },
+    {
+     "text": "**Double-click** the number with the **Ø**, type `10`, **Enter**.",
+     "show": {
+      "dimension": "top",
+      "note": "Double-click, 10, Enter"
+     },
+     "wait": {
+      "input": 10
+     },
+     "hint": "If you can't hit the number, zoom in with the mouse wheel."
+    },
+    {
+     "text": "The other number is the **distance to the center**: double-click, `15`, **Enter**. You will need it for the pattern in a moment.",
+     "show": {
+      "dimension": "right",
+      "note": "Double-click, 15, Enter"
+     },
+     "wait": {
+      "input": 15
+     }
+    },
+    {
+     "text": "Now **OK twice**: the first closes the sketch, the second builds the pin. We keep the height Creo suggests.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     },
+     "hint": "After the first click the check mark is in a different place in the ribbon."
+    },
+    {
+     "text": "The new pin is still selected. Click the **Pattern** icon to multiply it.",
+     "show": {
+      "command": "ProCmdPattern"
+     },
+     "wait": {
+      "command": "ProCmdPattern"
+     },
+     "hint": "If **Pattern** is grayed out, click **Extrude 2** in the Model Tree first. Click the icon, not the small arrow below it."
+    },
+    {
+     "text": "Creo asks which dimension should change from one to the next. Click the **distance to the center**, type `15`, **Enter**. This moves each pin another 15 mm outward.",
+     "wait": {
+      "input": 15
+     },
+     "hint": "It is the number **15** on the line from the pin to the center of the plate. The other two are diameter and height."
+    },
+    {
+     "text": "**Members** is the total number, including the original. Type `3`, **Enter**.",
+     "show": {
+      "field": "Members:",
+      "note": "3 and Enter"
+     },
+     "wait": {
+      "input": 3
+     },
+     "hint": "The upper of the two fields; it belongs to the 1st direction. Click in the field, `Ctrl+A`, `3`, Enter."
+    },
+    {
+     "text": "The yellow dots show where the pins will land. Finish with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "The right side is still missing. The whole pattern is still selected, so click **Mirror** right away.",
+     "show": {
+      "command": "ProCmdFtMirror"
+     },
+     "wait": {
+      "command": "ProCmdFtMirror"
+     },
+     "hint": "If **Mirror** is grayed out, first click **Pattern 1 of Extrude 2** in the Model Tree, not a single pin below it."
+    },
+    {
+     "text": "Creo needs the plane to mirror across. Click **RIGHT** in the Model Tree; it runs exactly through the middle of the plate.",
+     "show": {
+      "text": "RIGHT",
+      "area": "tree",
+      "note": "The mirror"
+     },
+     "wait": {
+      "selection": true
+     },
+     "hint": "A single click on the name is enough."
+    },
+    {
+     "text": "**OK** creates the second half.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "Six pins from one sketch! **Pattern** repeats in equal steps, **Mirror** adds the second half. For bolt circles on flanges, set the pattern type to **Axis** next."
+    }
+   ]
+  },
+  {
+   "id": "shell-rib",
+   "title": "Housing with shell and rib",
+   "goal": "Hollow out a solid block into a housing with even wall thickness and stiffen it with a rib",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "The solid plate becomes a housing. **Shell** hollows it out and leaves walls of equal thickness everywhere. Click **Shell**.",
+     "show": {
+      "command": "ProCmdShell"
+     },
+     "wait": {
+      "command": "ProCmdShell"
+     },
+     "hint": "**Model** tab, **Engineering** group."
+    },
+    {
+     "text": "Creo asks which surface to remove. That is where the housing will be open. Click the marked **surface**.",
+     "show": {
+      "model": {
+       "surfaces": [
+        48
+       ]
+      },
+      "note": "This side will be open"
+     },
+     "wait": {
+      "picked": {
+       "surfaces": [
+        48
+       ]
+      }
+     },
+     "hint": "Click anywhere inside the surface, not on an edge."
+    },
+    {
+     "text": "The inside is already hollow. Set the **Thickness** to `5` and press **Enter**. That is how thick the base and walls will be.",
+     "show": {
+      "field": "Thickness:",
+      "note": "5 and Enter"
+     },
+     "wait": {
+      "input": 5
+     },
+     "hint": "Click in the field, `Ctrl+A`, `5`, Enter."
+    },
+    {
+     "text": "Good. **OK** creates the shell.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "Thin walls bend easily; a **rib** makes them stiff. Click the small arrow next to **Rib**, then **Trajectory Rib**.",
+     "show": {
+      "menu": "Rib",
+      "item": "Trajectory Rib"
+     },
+     "wait": {
+      "command": "ProCmdPlrib"
+     },
+     "hint": "**Model** tab, **Engineering** group, right below **Shell**."
+    },
+    {
+     "text": "You draw at the front, on the rim; from there the rib grows down to the base. Click the narrow **rim** of the housing.",
+     "show": {
+      "model": {
+       "edges": [
+        50
+       ]
+      },
+      "note": "On the rim next to it"
+     },
+     "wait": {
+      "tool": "Sketch"
+     },
+     "hint": "Zoom in with the mouse wheel and click the middle of the rim, not its edges and not the base."
+    },
+    {
+     "text": "Look straight at it: **Sketch View**.",
+     "show": {
+      "text": "Sketch View",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdViewSketchView"
+     }
+    },
+    {
+     "text": "A rib needs just a single line. Choose **Line**.",
+     "show": {
+      "text": "Line",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketLine"
+     }
+    },
+    {
+     "text": "**1.** Click the **horizontal dashed line** on the left inside the housing. **2.** Click the same line on the right inside the housing. **3.** Finish with the **middle mouse button**. You don't have to draw all the way to the wall; Creo extends the rib itself.",
+     "wait": {
+      "drawn": 2
+     },
+     "hint": "The pointer snaps to the dashed line. Press the middle button only after the second click."
+    },
+    {
+     "text": "Close the sketch with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": "Sketch"
+     }
+    },
+    {
+     "text": "`Ctrl+D` for the standard view, then you see the rib in the housing.",
+     "wait": {
+      "command": "ProCmdViewDefault"
+     },
+     "hint": "If nothing happens, another window still has the keyboard, for example the chat. Click once in Creo's title bar and then press `Ctrl+D`."
+    },
+    {
+     "text": "Set the **Width** to `4` and press **Enter**. Ribs are made a little thinner than the wall.",
+     "show": {
+      "field": "Width",
+      "note": "4 and Enter"
+     },
+     "wait": {
+      "input": 4
+     },
+     "hint": "Click in the field, `Ctrl+A`, `4`, Enter. If the orange preview is missing, the rib points away from the housing: click **Flip Direction**."
+    },
+    {
+     "text": "Finish with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "A stiffened housing! Remember the order **shell first, then rib**: whatever comes before the shell gets hollowed out too. **Pattern** is a good next step; it turns one rib into a whole row."
+    }
+   ]
+  },
+  {
+   "id": "sweep",
+   "title": "A handle with Sweep",
+   "goal": "Sweep a circle along a sketched trajectory (handle Ø 10)",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "The plate gets a curved **handle**. First we draw its path, the **trajectory**. Click the **TOP** plane in the Model Tree.",
+     "show": {
+      "text": "TOP",
+      "area": "tree",
+      "note": "Sketch plane"
+     },
+     "wait": {
+      "selection": true
+     },
+     "hint": "**TOP** runs horizontally through the middle of the plate. A single click on the name is enough."
+    },
+    {
+     "text": "Click **Sketch**. Creo takes the selected plane and opens the sketcher right away.",
+     "show": {
+      "command": "ProCmdDatumSketCurve"
+     },
+     "wait": {
+      "tool": "Sketch"
+     },
+     "hint": "**Model** tab, **Datum** group. If a window with the sketch plane appears first, confirm it there with **Sketch**."
+    },
+    {
+     "text": "With **Sketch View** you look at the plate from above. It is now just a narrow bar.",
+     "show": {
+      "text": "Sketch View",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdViewSketchView"
+     }
+    },
+    {
+     "text": "The handle will be an arc. Choose **Arc**.",
+     "show": {
+      "text": "Arc",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSket3Point"
+     },
+     "hint": "Click the word, not the small arrow."
+    },
+    {
+     "text": "**1.** Click **inside the plate** on the left. **2.** Click **inside the plate** on the right. **3.** Click well **below** the plate, on the side without a dashed line. **4.** Finish with the **middle mouse button**.",
+     "wait": {
+      "drawn": 3
+     },
+     "hint": "The ends are inside the material on purpose, so the handle joins cleanly later. Exact dimensions don't matter here."
+    },
+    {
+     "text": "The path is done. Close the sketch with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": "Sketch"
+     }
+    },
+    {
+     "text": "**Sweep** pulls a cross-section along a path. Click it; your arc is still selected and is used right away.",
+     "show": {
+      "command": "ProCmdFtLoft"
+     },
+     "wait": {
+      "command": "ProCmdFtLoft"
+     },
+     "hint": "**Model** tab, **Shapes** group. Click the word, not the small arrow."
+    },
+    {
+     "text": "Now the cross-section: under **Section**, click **Sketch**.",
+     "show": {
+      "text": "Sketch",
+      "area": "ribbon",
+      "note": "Draw the cross-section"
+     },
+     "wait": {
+      "event": "maindashInst0\\.Sketch"
+     },
+     "hint": "If the button is grayed out, the path is missing: click **Sketch 1** in the Model Tree."
+    },
+    {
+     "text": "Look straight at it: **Sketch View**. Your arc starts where the lines cross.",
+     "show": {
+      "text": "Sketch View",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdViewSketchView"
+     }
+    },
+    {
+     "text": "A round handle needs a **Circle**. Choose it.",
+     "show": {
+      "text": "Circle",
+      "area": "ribbon"
+     },
+     "wait": {
+      "command": "ProCmdSketCenterPoint"
+     }
+    },
+    {
+     "text": "**1.** Click the **crossing point** of the lines on the left inside the plate, **2.** click a short distance away, **3.** click the **middle mouse button** to finish.",
+     "wait": {
+      "drawn": 2
+     },
+     "hint": "The pointer snaps to the crossing point. If another circle is still attached to the pointer afterwards, press the middle button a second time."
+    },
+    {
+     "text": "**Double-click** the diameter, type `10`, **Enter**.",
+     "show": {
+      "dimension": "top",
+      "note": "Double-click, 10, Enter"
+     },
+     "wait": {
+      "input": 10
+     },
+     "hint": "If you can't hit the number, zoom in with the mouse wheel."
+    },
+    {
+     "text": "Now **OK twice**: the first closes the sketch, the second builds the handle.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     },
+     "hint": "After the first click the check mark is in a different place in the ribbon."
+    },
+    {
+     "text": "Press `Ctrl+D` and look at your handle! A **Sweep** always needs **a path and a cross-section**; pipes and hooks are made the same way. If the cross-section should change along the way, **Swept Blend** is the next topic."
+    }
+   ]
+  },
+  {
+   "id": "threaded-hole",
+   "title": "Threaded hole M8",
+   "goal": "Place a standard threaded hole on a surface and position it exactly with two distances",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "Screw holes have their own tool that already knows the standard sizes. We will put an **M8** thread in the corner of the plate. Click **Hole**.",
+     "show": {
+      "command": "ProCmdHole",
+      "note": "For standard holes"
+     },
+     "wait": {
+      "command": "ProCmdHole"
+     },
+     "hint": "**Model** tab, **Engineering** group. The first time, Creo briefly loads its hole tables."
+    },
+    {
+     "text": "The default is a plain hole without a standard. Set the **Type** to **Standard** and Creo knows the thread sizes.",
+     "show": {
+      "text": "Standard",
+      "area": "ribbon",
+      "note": "With standard and thread"
+     },
+     "wait": {
+      "event": "\\bStd\\b"
+     },
+     "hint": "At the far left of the ribbon, right next to **Simple**."
+    },
+    {
+     "text": "Now the location. Click the marked **surface**, roughly in the top right corner. The exact position comes from two distances in a moment.",
+     "show": {
+      "model": {
+       "surfaces": [
+        48
+       ]
+      },
+      "note": "On this surface"
+     },
+     "wait": {
+      "picked": {
+       "surfaces": [
+        48
+       ]
+      }
+     },
+     "hint": "Click inside the surface, not on an edge. It does not have to be exact."
+    },
+    {
+     "text": "At **Screw size**, click the small arrow and choose **M8x1.25**. The 1.25 is the pitch of the usual coarse thread. Creo takes the tap drill diameter from the standard table.",
+     "show": {
+      "field": "Screw size:",
+      "item": "M8x1.25",
+      "note": "Choose M8x1.25"
+     },
+     "wait": {
+      "event": "M8x1[.,]25"
+     },
+     "hint": "The list is long; scroll with the mouse wheel. **Thread type** must say **ISO**."
+    },
+    {
+     "text": "Set the **Depth** to `15`: select the whole value in the field, type `15`, **Enter**. The plate is 20 mm thick, so the hole stays closed at the bottom.",
+     "show": {
+      "field": "Depth",
+      "note": "15 and Enter"
+     },
+     "wait": {
+      "input": 15
+     },
+     "hint": "Click in the field; `Ctrl+A` selects the whole value."
+    },
+    {
+     "text": "**Placement** is still red because Creo does not know the exact position. In the window below it, click the empty field under **Offset References**. Then Creo knows that you will pick the sides to measure from next.",
+     "show": {
+      "text": "Offset References",
+      "area": "dialog",
+      "below": 1,
+      "note": "In this field"
+     },
+     "wait": {
+      "event": "hole_offset"
+     },
+     "hint": "If the window is not visible, open it with a click on **Placement**. It is in the bottom row of the ribbon, next to **Shape** and **Note**."
+    },
+    {
+     "text": "Click the marked **top** side of the plate. Then hold down `Ctrl` and click the **right** side as well.",
+     "show": {
+      "model": {
+       "surfaces": [
+        59,
+        57
+       ]
+      }
+     },
+     "wait": {
+      "picked": {
+       "surfaces": [
+        59,
+        57
+       ],
+       "all": true
+      }
+     },
+     "hint": "Without `Ctrl`, the second click replaces the first. The right side is narrow; zoom in with the mouse wheel if needed."
+    },
+    {
+     "text": "**Offset References** now lists the distances to your two sides. Click the **upper value**, type `20` and press **Enter**.",
+     "show": {
+      "text": "Offset References",
+      "area": "dialog",
+      "below": 2,
+      "note": "Upper value: 20 and Enter"
+     },
+     "wait": {
+      "input": 20
+     },
+     "hint": "The value is at the far right of the row. `Ctrl+A` selects all of it."
+    },
+    {
+     "text": "The **lower value** the same way: click it, `20`, **Enter**. Now the hole sits 20 mm from the top and 20 mm from the right, even if the plate gets bigger later.",
+     "show": {
+      "text": "Offset References",
+      "area": "dialog",
+      "below": 2,
+      "note": "Lower value: 20 and Enter"
+     },
+     "wait": {
+      "input": 20
+     },
+     "hint": "The value is at the far right of the row. `Ctrl+A` selects all of it."
+    },
+    {
+     "text": "**Placement** is no longer red; Creo knows everything now. **OK** creates the hole.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     },
+     "hint": "If the check mark is grayed out, something is still missing. The status bar at the bottom tells you what Creo needs."
+    },
+    {
+     "text": "The thread is in! Creo does not draw the individual threads but remembers the standard: you can show the **M8** callout in the drawing later. If you need the hole in all four corners, **Pattern** is a good next step."
+    }
+   ]
+  },
+  {
+   "id": "export",
+   "title": "Exporting: STEP and STL",
+   "goal": "Save a part as STEP for manufacturing and as STL for 3D printing",
+   "part": {
+    "kind": "flange"
+   },
+   "steps": [
+    {
+     "text": "Almost only Creo can open Creo files. **STEP** contains the real surfaces: right for the workshop, CNC and other CAD programs. **STL** approximates everything with small triangles: that is enough for **3D printing**, but it can hardly be changed afterwards."
+    },
+    {
+     "text": "First STEP. Open **File** and click **Save As**. Your Creo part stays unchanged.",
+     "show": [
+      {
+       "text": "File",
+       "area": "tab",
+       "note": "Open the menu"
+      },
+      {
+       "text": "Save As",
+       "area": "dialog",
+       "note": "then here"
+      }
+     ],
+     "wait": {
+      "dialog": "Save a Copy"
+     },
+     "hint": "If only a list opens to the right, choose **Save a Copy** there."
+    },
+    {
+     "text": "At the bottom, open the **Type** list and choose **STEP (*.stp)**. This sets the format.",
+     "show": {
+      "field": "Type",
+      "area": "dialog",
+      "item": "STEP",
+      "note": "Choose STEP (*.stp)"
+     },
+     "wait": {
+      "event": "^type_option$"
+     },
+     "hint": "The list is long; scroll with the mouse wheel. Afterwards, **Type** must really say **STEP (*.stp)**."
+    },
+    {
+     "text": "The name is already filled in, and the folder is shown at the top of the window. Save with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "dialog"
+     },
+     "wait": {
+      "message": "has been created|exported",
+      "event": "^OK$"
+     },
+     "hint": "If **New file name** is empty, type `flange` and then click **OK**."
+    },
+    {
+     "text": "Now the same part for the printer: **File** and **Save As** again.",
+     "show": [
+      {
+       "text": "File",
+       "area": "tab",
+       "note": "Open the menu"
+      },
+      {
+       "text": "Save As",
+       "area": "dialog",
+       "note": "then here"
+      }
+     ],
+     "wait": {
+      "dialog": "Save a Copy"
+     },
+     "hint": "If only a list opens to the right, choose **Save a Copy** there."
+    },
+    {
+     "text": "This time choose **Stereolithography (*.stl)** as the **Type**. That is the long name for STL.",
+     "show": {
+      "field": "Type",
+      "area": "dialog",
+      "item": "Stereolithography",
+      "note": "Choose … (*.stl)"
+     },
+     "wait": {
+      "event": "^type_option$"
+     },
+     "hint": "Look for the ending `*.stl`; it is shown in parentheses in the list."
+    },
+    {
+     "text": "**OK** creates the second file.",
+     "show": {
+      "text": "OK",
+      "area": "dialog"
+     },
+     "wait": {
+      "message": "has been created|exported",
+      "event": "^OK$"
+     }
+    },
+    {
+     "text": "The blue lines are the **triangles** of your STL file. **STEP** goes to the workshop, **STL** into the slicer: set **millimeters** there, because STL does not store a unit. If a curve looks faceted in the print, check **Customize Export** before you press **OK** and choose a smaller **Chord Height**."
+    }
+   ]
+  },
+  {
+   "id": "sheetmetal",
+   "title": "Sheet metal part: add a wall and unbend it",
+   "goal": "Attach a wall to the first wall and show the flat blank",
+   "part": {
+    "kind": "sheetmetal"
+   },
+   "steps": [
+    {
+     "text": "A sheet metal part has the same thickness everywhere and its own tab in Creo: **Sheetmetal**. Everything starts with the **first wall**, a flat sketch with the sheet thickness. Here it already exists and is called **Planar 1**.",
+     "show": {
+      "text": "Planar 1(First Wall)",
+      "area": "tree",
+      "note": "The first wall"
+     }
+    },
+    {
+     "text": "At the bottom there is already a bent wall. We will add the second one at the top. Click **Flat**.",
+     "show": {
+      "command": "ProCmdSmtWallFlat"
+     },
+     "wait": {
+      "command": "ProCmdSmtWallFlat"
+     },
+     "hint": "**Sheetmetal** tab, **Walls** group, the big button at the far left."
+    },
+    {
+     "text": "A wall always grows from an edge. Click the **top edge** of the first wall.",
+     "wait": {
+      "picked": {
+       "kind": "edge"
+      }
+     },
+     "hint": "Move slowly to the top edge of the large surface: when a line lights up there, click. Front or back edge does not matter. Zoom in with the mouse wheel if needed.",
+     "show": {
+      "model": {
+       "edges": [
+        81
+       ]
+      },
+      "note": "This edge"
+     }
+    },
+    {
+     "text": "The orange preview stands at a right angle, and Creo calculates the bend along with it. Height and angle are shown as numbers next to it and could be changed with a double-click. It is fine for us: **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     },
+     "hint": "If **OK** is grayed out, the edge is still missing: click the top edge of the first wall."
+    },
+    {
+     "text": "**Hold down the middle mouse button** and drag: rotate the part and look at both bent walls from the side.",
+     "wait": {
+      "view": "rotated"
+     },
+     "hint": "Press the wheel like a button, keep it pressed, move the mouse."
+    },
+    {
+     "text": "The part is made from a flat sheet: cut first, then bend. You get the flat blank with **Unbend**.",
+     "show": {
+      "command": "ProCmdSmtUnbend"
+     },
+     "wait": {
+      "command": "ProCmdSmtUnbend"
+     },
+     "hint": "**Sheetmetal** tab, **Bends** group. Click the icon, not the small arrow below it."
+    },
+    {
+     "text": "One surface stays in place, everything else unfolds around it. Creo has already chosen the **first wall** for this (green) and found the bends itself. **OK** unfolds the part.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "`Ctrl+D` for the standard view. All walls now lie in **one** plane.",
+     "wait": {
+      "command": "ProCmdViewDefault"
+     },
+     "hint": "If nothing happens, another window still has the keyboard, for example the chat. Click once in Creo's title bar and then press `Ctrl+D`."
+    },
+    {
+     "text": "This is the **flat blank**. It is a little shorter than all outside dimensions together, because sheet metal stretches when it is bent, and Creo accounts for that. **Bend Back** turns it into the bent part again; exporting it for manufacturing is a good next step.",
+     "show": {
+      "command": "ProCmdSmtBendBack",
+      "note": "The way back"
+     }
+    }
+   ]
+  },
+  {
+   "id": "parameters",
+   "title": "Parameters and relations: linking dimensions",
+   "goal": "Create a parameter and link the thickness to the length so that Creo works it out itself",
+   "part": {
+    "kind": "plate"
+   },
+   "steps": [
+    {
+     "text": "The plate is 120 mm long and 20 mm thick, exactly **one sixth**. To keep it that way at any length, we create the divisor as a **parameter**, a number with a name. Click **Parameters**.",
+     "show": {
+      "command": "ProCmdMmParams",
+      "note": "Numbers with names"
+     },
+     "wait": {
+      "command": "ProCmdMmParams"
+     },
+     "hint": "**Tools** tab, **Model Intent** group."
+    },
+    {
+     "text": "Click the **plus** at the bottom left of the window; a new row appears. Type `DIVISOR` as the name and press **Enter**.",
+     "wait": {
+      "event": "DIVISOR"
+     },
+     "hint": "If the name is not open for typing, click `PARAMETER_1` once in the new row. Letters, digits and underscores are allowed, spaces are not.",
+     "show": {
+      "text": "Reset",
+      "area": "dialog",
+      "offset": [
+       -25,
+       -55
+      ],
+      "note": "New row"
+     }
+    },
+    {
+     "text": "The divisor is still 0. In its row, click the **Value** column, simply type `6` and press **Enter**.",
+     "show": {
+      "text": "DIVISOR",
+      "area": "dialog",
+      "offset": [
+       116,
+       0,
+       80,
+       28
+      ],
+      "note": "6 and Enter"
+     },
+     "wait": {
+      "input": 6
+     },
+     "hint": "Don't select anything first: here `Ctrl+A` would select all rows of the table. Afterwards the row must say **6.0**."
+    },
+    {
+     "text": "Close the window with **OK**. The parameter now belongs to the part and is saved with it.",
+     "show": {
+      "text": "OK",
+      "area": "dialog"
+     },
+     "wait": {
+      "event": "^(PB_OK|OK_psh)$"
+     }
+    },
+    {
+     "text": "Now the link. In **Relations**, Creo calculates with dimensions as if they were variables. Click **Relations**.",
+     "show": {
+      "command": "ProCmdMmRels",
+      "note": "Formulas for dimensions"
+     },
+     "wait": {
+      "command": "ProCmdMmRels"
+     },
+     "hint": "Right below **Parameters**, **Tools** tab."
+    },
+    {
+     "text": "Every dimension has a name. Click **Extrude 1** in the Model Tree and Creo shows the names on the plate: `d2` is the length, `d0` the thickness.",
+     "show": {
+      "text": "Extrude 1",
+      "area": "tree",
+      "note": "Shows the dimension names"
+     },
+     "wait": {
+      "selection": true
+     },
+     "hint": "If the window covers the Model Tree or the plate, drag it aside by its title bar."
+    },
+    {
+     "text": "Left of the equals sign is what Creo should calculate. Click in the large white field, type `d0 = d2 / DIVISOR`, then click the **check mark** at the top of the window to verify.",
+     "wait": {
+      "event": "successfully verified"
+     },
+     "hint": "If Creo reports an error, close the message with **OK** and compare: `d0 = d2 / DIVISOR`, with the digit zero in `d0`. If the parameter is still 0, enter the 6 there first.",
+     "show": {
+      "text": "Look In",
+      "area": "dialog",
+      "offset": [
+       440,
+       95
+      ],
+      "note": "Verify"
+     }
+    },
+    {
+     "text": "Creo confirms that the formula is correct. First close the message with **OK**, then the **Relations** window with **OK** too.",
+     "show": {
+      "text": "OK",
+      "area": "dialog"
+     },
+     "wait": {
+      "event": "^(PB_OK|OK_psh)$"
+     },
+     "hint": "Don't use **Cancel**, or the formula is gone."
+    },
+    {
+     "text": "Nothing changes on the plate yet, because 120 / 6 is already 20. Test it: click **Extrude 1** in the Model Tree.",
+     "show": {
+      "text": "Extrude 1",
+      "area": "tree"
+     },
+     "wait": {
+      "selection": true
+     },
+     "hint": "If it is already selected, click empty space once and then **Extrude 1** again."
+    },
+    {
+     "text": "**Double-click** the plate and its dimensions appear.",
+     "show": {
+      "model": {
+       "surfaces": [
+        48
+       ]
+      },
+      "note": "Double-click"
+     },
+     "wait": {
+      "message": "items such as Dimension"
+     },
+     "hint": "Click twice quickly on the same spot. If nothing appears, select **Extrude 1** in the Model Tree again."
+    },
+    {
+     "text": "Make the plate longer: **double-click** the `120`, type `150`, **Enter**. Don't touch the thickness.",
+     "show": {
+      "dimension": "top",
+      "note": "Double-click, 150, Enter"
+     },
+     "wait": {
+      "input": 150
+     },
+     "hint": "Hit the number itself, not the dimension line."
+    },
+    {
+     "text": "See? The **thickness** jumped along right away. **Regenerate** rebuilds the whole part with the new values.",
+     "show": {
+      "command": "ProCmdRegenGrp"
+     },
+     "wait": {
+      "message": "regeneration completed successfully"
+     },
+     "hint": "**Model** tab, far left. Also works with `Ctrl+G`."
+    },
+    {
+     "text": "Done! The thickness became **25 mm** all by itself (150 / 6). You can no longer change it directly; it now belongs to the relation. The **assembly** is a good next step."
+    }
+   ]
+  },
+  {
+   "id": "assembly",
+   "title": "Assembly: putting two plates together",
+   "goal": "Assemble the first part with Default and fix a second one exactly with Distance and Coincident",
+   "part": {
+    "kind": "assembly"
+   },
+   "steps": [
+    {
+     "text": "An **assembly** puts finished parts together. It only remembers which part sits where. Click **Assemble**.",
+     "show": {
+      "command": "ProCmdCompAssem",
+      "note": "Get a finished part"
+     },
+     "wait": {
+      "command": "ProCmdCompAssem"
+     },
+     "hint": "**Model** tab, **Component** group. Click the icon, not the small arrow below it."
+    },
+    {
+     "text": "**Double-click** **baseplate.prt** in the list.",
+     "show": {
+      "text": "baseplate.prt",
+      "area": "dialog",
+      "note": "Double-click"
+     },
+     "wait": {
+      "tool": "Component Placement"
+     },
+     "hint": "Clicking it once and then **Open** works too. If the file is missing from the list, click **Working Directory** on the left."
+    },
+    {
+     "text": "The first part gets the **Default** constraint: its origin lands exactly on the assembly's origin, and everything else follows from that. Open the list at **Current constraint** and choose **Default** at the very bottom.",
+     "show": {
+      "field": "Current constraint:",
+      "item": "Default",
+      "note": "Choose Default"
+     },
+     "wait": {
+      "event": "\\bDefault\\b"
+     },
+     "hint": "Or click empty space with the **right mouse button** and choose the default constraint there."
+    },
+    {
+     "text": "The status now says **Fully constrained**: the part is fixed in place. Accept it with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     }
+    },
+    {
+     "text": "Now the second part: **Assemble** again, then double-click **coverplate.prt**.",
+     "show": [
+      {
+       "command": "ProCmdCompAssem"
+      },
+      {
+       "text": "coverplate.prt",
+       "area": "dialog",
+       "note": "Double-click"
+      }
+     ],
+     "wait": {
+      "tool": "Component Placement"
+     }
+    },
+    {
+     "text": "The purple plate on the right is the new **cover plate**. It should sit in front of the base plate with a 10 mm gap; you set this with pairs of surfaces. Click its **large front surface**.",
+     "wait": {
+      "picked": {
+       "surfaces": [
+        48
+       ]
+      }
+     },
+     "hint": "Click in the middle of the surface, but not on the colored arrows. Those would move the plate."
+    },
+    {
+     "text": "Now its partner: click the **large front surface of the base plate** on the left.",
+     "wait": {
+      "picked": {
+       "surfaces": [
+        48
+       ]
+      }
+     },
+     "hint": "You need one surface from each plate; the order does not matter."
+    },
+    {
+     "text": "Creo puts both surfaces in one plane; that is **Coincident**. But you want a gap: change **Current constraint** to **Distance**.",
+     "show": {
+      "field": "Current constraint:",
+      "item": "Distance",
+      "note": "Choose Distance"
+     },
+     "wait": {
+      "event": "\\bOffset\\b"
+     },
+     "hint": "The small arrow on the right of the field opens the list. **Distance** is near the top."
+    },
+    {
+     "text": "At **Offset**, type `30` and press **Enter**. 30 because the cover plate itself is 20 thick, which leaves a 10 mm gap.",
+     "show": {
+      "text": "Offset",
+      "area": "dialog",
+      "offset": [
+       10,
+       19,
+       60,
+       22
+      ],
+      "note": "30 and Enter"
+     },
+     "wait": {
+      "input": 30
+     },
+     "hint": "Click in the field, `Ctrl+A`, `30`, **Enter**. If the plate moves back instead of forward, click **Flip** next to it."
+    },
+    {
+     "text": "The cover plate can still slide sideways. Click its **narrow top side**.",
+     "wait": {
+      "picked": {
+       "surfaces": [
+        59
+       ]
+      }
+     },
+     "hint": "Zoom in with the mouse wheel. Click inside the surface, not on an edge."
+    },
+    {
+     "text": "Then the **narrow top side of the base plate**. **Coincident** here means that both top sides are flush.",
+     "wait": {
+      "picked": {
+       "surfaces": [
+        59
+       ]
+      }
+     }
+    },
+    {
+     "text": "The same on the right: click the **narrow right side of the cover plate**.",
+     "wait": {
+      "picked": {
+       "surfaces": [
+        57
+       ]
+      }
+     },
+     "hint": "On the right in the standard view. If you have rotated it, press `Ctrl+D`."
+    },
+    {
+     "text": "And the **narrow right side of the base plate**.",
+     "wait": {
+      "picked": {
+       "surfaces": [
+        57
+       ]
+      }
+     }
+    },
+    {
+     "text": "Three pairs of surfaces, and the status says **Fully constrained** again: nothing wobbles any more. Finish with **OK**.",
+     "show": {
+      "text": "OK",
+      "area": "ribbon"
+     },
+     "wait": {
+      "tool_done": true
+     },
+     "hint": "If it says **Not fully constrained**, a pair of surfaces is missing. Under **Placement** you can see which ones already exist."
+    },
+    {
+     "text": "Done! If you change one of the plates later, the assembly follows by itself. For a better look there is the **Exploded View**; the **drawing** is a good next step.",
+     "show": {
+      "command": "ProCmdExplodeToggle",
+      "note": "To try out"
+     }
+    }
+   ]
+  },
+  {
+   "id": "drawing",
+   "title": "Technical drawing of the plate",
+   "goal": "Derive the front, top and side view from a part and add the dimensions",
+   "part": {
+    "kind": "drawing"
+   },
+   "steps": [
+    {
+     "text": "The empty sheet (A4 landscape, scale 1:1) is already linked to the plate. The **front view** comes first; it shows the most of the part. Click **General View**.",
+     "show": {
+      "command": "ProCmdDwgViewGen",
+      "note": "The first view"
+     },
+     "wait": {
+      "command": "ProCmdDwgViewGen"
+     },
+     "hint": "**Layout** tab, **Model Views** group."
+    },
+    {
+     "text": "Click the sheet, to the **upper left** of the middle. You need room on the right and below for the other views.",
+     "wait": {
+      "dialog": "Drawing View"
+     },
+     "hint": "If Creo asks for a combined state first, confirm with **OK** and then click the sheet."
+    },
+    {
+     "text": "The plate is still lying at an angle. In the **Model view names** list, choose **FRONT** and you look straight at the large surface.",
+     "show": {
+      "text": "FRONT",
+      "area": "dialog"
+     },
+     "wait": {
+      "event": "\\bFRONT\\b"
+     },
+     "hint": "**View Type** must be selected on the left; then the list is on the right."
+    },
+    {
+     "text": "**OK** places the front view.",
+     "show": {
+      "text": "OK",
+      "area": "dialog"
+     },
+     "wait": {
+      "event": "^psh_ok$"
+     }
+    },
+    {
+     "text": "Creo derives all other views from it, so they always match. Click **Projection View**.",
+     "show": {
+      "command": "ProCmdDwgViewProj",
+      "note": "Derived view"
+     },
+     "wait": {
+      "command": "ProCmdDwgViewProj"
+     }
+    },
+    {
+     "text": "Click **below** the front view. In the European **first-angle projection**, the view from above, the top view, goes at the bottom.",
+     "wait": {
+      "event": "^click$"
+     },
+     "hint": "A frame is attached to the pointer; it snaps into place directly below or beside the front view."
+    },
+    {
+     "text": "Now the side view. First click the **front view** so that Creo starts from it, then **Projection View** again.",
+     "show": {
+      "command": "ProCmdDwgViewProj",
+      "note": "Click the front view first"
+     },
+     "wait": {
+      "command": "ProCmdDwgViewProj"
+     },
+     "hint": "The selected view gets a colored frame."
+    },
+    {
+     "text": "Click to the **right** of the front view. In first-angle projection, that is where the view **from the left** goes.",
+     "wait": {
+      "event": "^click$"
+     },
+     "hint": "If a view lands in the wrong place, click it and delete it with `Delete`. To move views, turn off **Lock View Movement** at the far left."
+    },
+    {
+     "text": "The views are in place, the dimensions are missing. Open the **Annotate** tab.",
+     "show": {
+      "text": "Annotate",
+      "area": "tab"
+     },
+     "wait": {
+      "tab": "Annotate"
+     }
+    },
+    {
+     "text": "The dimensions are already in the part; you just bring them onto the sheet. Click **Extrude 1** in the Model Tree at the bottom left.",
+     "show": {
+      "text": "Extrude 1",
+      "area": "tree",
+      "note": "The dimensions are in here"
+     },
+     "wait": {
+      "selection": true
+     }
+    },
+    {
+     "text": "Click **Show Model Annotations**.",
+     "show": {
+      "text": "Show Model",
+      "area": "ribbon",
+      "note": "Dimensions from the model"
+     },
+     "wait": {
+      "command": "ProCmdDwgShowAllAnnots"
+     },
+     "hint": "The button is only visible in the **Annotate** tab."
+    },
+    {
+     "text": "The window lists length, width and thickness; on the sheet you already see them as a preview. Take **all three** with the icon at the **bottom left**.",
+     "show": {
+      "text": "Apply",
+      "area": "dialog",
+      "offset": [
+       -51,
+       -62,
+       30,
+       30
+      ],
+      "note": "Select all"
+     },
+     "wait": {
+      "event": "^psh_sel_all_dim$"
+     },
+     "hint": "You can also check the boxes in the **Show** column one by one and then press **Skip**. If the list is empty, click **Extrude 1** again while the window is open."
+    },
+    {
+     "text": "**OK** puts the dimensions on the sheet, each exactly once.",
+     "show": {
+      "text": "OK",
+      "area": "dialog"
+     },
+     "wait": {
+      "event": "^psh_ok$"
+     },
+     "hint": "If **OK** is grayed out, no box is checked yet."
+    },
+    {
+     "text": "**Save**. The drawing is its own file that refers to the part: change the plate, and the views and dimensions change too.",
+     "show": {
+      "symbol": "save",
+      "note": "or Ctrl+S"
+     },
+     "wait": {
+      "command": "ProCmdModelSave"
+     }
+    },
+    {
+     "text": "Done! If dimensions are too close together, drag them apart with the mouse, at least two text heights (7 mm). Start your own drawings with **New → Drawing**; the **title block** is a good next step."
+    }
+   ]
+  },
+  {
+   "id": "generative-design",
+   "title": "Generative Design: Creo saves material",
+   "goal": "Set up a simple study and let Creo optimize the shape",
+   "part": {
+    "kind": "simulation"
+   },
+   "steps": [
+    {
+     "text": "You say where the part is held and which force acts on it; Creo removes the unnecessary material. Open the **Applications** tab and click **Generative Design**.",
+     "show": [
+      {
+       "text": "Applications",
+       "area": "tab"
+      },
+      {
+       "text": "Generative",
+       "area": "ribbon",
+       "note": "Generative Design"
+      }
+     ],
+     "wait": {
+      "command": "ProCmdSimGd"
+     },
+     "hint": "**Applications** is at the far right of the tabs. **Generative Design** is the green icon there. Loading takes a few seconds."
+    },
+    {
+     "text": "First the support: click **Constraints**.",
+     "show": {
+      "text": "Constraints",
+      "area": "ribbon"
+     },
+     "wait": {
+      "dialog": "Fixed Constraint"
+     },
+     "hint": "Click the icon, not the small arrow below it. The arrow only shows other kinds of supports."
+    },
+    {
+     "text": "This is where the part is bolted down: click the thick **outer rim** of the disk. One click takes the whole rim.",
+     "show": {
+      "model": {
+       "surfaces": [
+        59
+       ]
+      },
+      "note": "Outer rim"
+     },
+     "wait": {
+      "picked": {
+       "surfaces": [
+        59,
+        85
+       ]
+      }
+     },
+     "hint": "This means the narrow surface all the way around, not the large top. If you hit another one, simply click the right one."
+    },
+    {
+     "text": "Close the small window with **OK**. Then comes the load: click **Loads**.",
+     "show": [
+      {
+       "text": "OK",
+       "area": "dialog",
+       "note": "OK first"
+      },
+      {
+       "text": "Loads",
+       "area": "ribbon",
+       "note": "then here"
+      }
+     ],
+     "wait": {
+      "dialog": "Force Load"
+     },
+     "hint": "The purple arrows on the rim show that the support is in place."
+    },
+    {
+     "text": "The force pushes on the boss from above. Click its round **top surface**.",
+     "show": {
+      "model": {
+       "surfaces": [
+        65
+       ]
+      },
+      "note": "The force pushes here"
+     },
+     "wait": {
+      "picked": {
+       "surfaces": [
+        65
+       ]
+      }
+     },
+     "hint": "This means the small round surface at the very top, not the large disk."
+    },
+    {
+     "text": "It should point down: at **Y**, type `-1` and press **Enter**. **X** and **Z** stay 0.",
+     "show": {
+      "text": "Magnitude:",
+      "area": "dialog",
+      "offset": [
+       188,
+       -53,
+       190,
+       22
+      ],
+      "note": "-1 and Enter"
+     },
+     "wait": {
+      "input": -1
+     },
+     "hint": "Y is the middle one of the three rows. The minus means against the Y axis, so down."
+    },
+    {
+     "text": "And how strong? At **Magnitude**, type `10000`, **Enter**. That is 10,000 N, about the weight of one metric ton.",
+     "show": {
+      "field": "Magnitude:",
+      "area": "dialog",
+      "note": "10000 and Enter"
+     },
+     "wait": {
+      "input": 10000
+     },
+     "hint": "Click in the field, `Ctrl+A`, `10000`, **Enter**. The yellow arrows must point at the part."
+    },
+    {
+     "text": "Confirm with **OK**. Now the goal: click **Add Design Criteria**.",
+     "show": [
+      {
+       "text": "OK",
+       "area": "dialog",
+       "note": "OK first"
+      },
+      {
+       "text": "Add Design",
+       "area": "ribbon",
+       "note": "then here"
+      }
+     ],
+     "wait": {
+      "dialog": "^Design Criteria"
+     },
+     "hint": "The button is in the middle of the ribbon, to the right of **Mass**."
+    },
+    {
+     "text": "**Maximize stiffness** at 50% volume is fine: as stiff as possible with half the material. So **OK**, and on to **Preserved Surfaces**.",
+     "show": [
+      {
+       "text": "OK",
+       "area": "dialog",
+       "note": "OK first"
+      },
+      {
+       "text": "Surfaces",
+       "area": "ribbon",
+       "note": "then here"
+      }
+     ],
+     "wait": {
+      "dialog": "Preserved Surfaces"
+     },
+     "hint": "**Preserved Surfaces** is on the left in the ribbon, right next to **Preserved Bodies**."
+    },
+    {
+     "text": "Creo must not remove these surfaces, or the support is gone. First click the **top surface** again.",
+     "show": {
+      "model": {
+       "surfaces": [
+        65
+       ]
+      },
+      "note": "Stays in place"
+     },
+     "wait": {
+      "picked": {
+       "surfaces": [
+        65
+       ]
+      }
+     },
+     "hint": "It is the same surface the force pushes on."
+    },
+    {
+     "text": "And, holding down `Ctrl`, the **outer rim** as well.",
+     "show": {
+      "model": {
+       "surfaces": [
+        59
+       ]
+      },
+      "note": "with Ctrl"
+     },
+     "wait": {
+      "picked": {
+       "surfaces": [
+        59,
+        85
+       ]
+      }
+     },
+     "hint": "Without `Ctrl`, the rim replaces the top surface. In the end the window must list **three surfaces**."
+    },
+    {
+     "text": "How thick should the material stay there at least? At **Offset**, type `5` and press **Enter**.",
+     "show": {
+      "field": "Offset:",
+      "area": "dialog",
+      "note": "5 and Enter"
+     },
+     "wait": {
+      "input": 5
+     },
+     "hint": "If the field stays empty, Creo reports an error when you press OK."
+    },
+    {
+     "text": "Confirm with **OK**. Creo suggests a round lump as the raw shape; we would rather use our part: click **Starting Geometry**.",
+     "show": [
+      {
+       "text": "OK",
+       "area": "dialog",
+       "note": "OK first"
+      },
+      {
+       "text": "Starting Geometry",
+       "area": "ribbon",
+       "note": "then here"
+      }
+     ],
+     "wait": {
+      "command": "ProCmdGDSpacesEnvelope"
+     },
+     "hint": "**Starting Geometry** is at the far left of the ribbon."
+    },
+    {
+     "text": "Click the **part** and answer the question with **OK**. It turns transparent: Creo may only distribute material inside this envelope.",
+     "show": {
+      "text": "OK",
+      "area": "dialog"
+     },
+     "wait": {
+      "message": "assigned as Starting Geometry"
+     },
+     "hint": "For example, click the boss in the middle."
+    },
+    {
+     "text": "At the top left it says **Study is fully defined**. Click **Optimize** and watch; it takes about half a minute.",
+     "show": {
+      "text": "Optimize",
+      "area": "ribbon"
+     },
+     "wait": {
+      "message": "optimized successfully"
+     },
+     "hint": "If the button is grayed out, something is still missing. The **Troubleshooter** next to it says what."
+    },
+    {
+     "text": "Done! Instead of 44.7 kg, only about 24 are left. What remains is the rim, the top surface and the material where the force flows. This is a suggestion, not a finished part: **Generate Design** turns it into geometry, **Close** takes you back to the model."
+    }
+   ]
+  }
+ ],
+ "topics": [
+  "Axis pattern, for example a bolt circle on a flange",
+  "Chamfer and Draft",
+  "Through hole and countersink with Hole",
+  "Your own datum planes, axes and points",
+  "Sketcher: arcs, tangents, Project",
+  "Swept Blend and Boundary Blend",
+  "Assembly: joints, collisions, exploded view, bill of materials",
+  "Drawing: section view, tolerances, surface finish, title block",
+  "Setting up your own study in Live Simulation",
+  "Family table for parts in several sizes",
+  "Surfaces and Freestyle",
+  "Rendering"
+ ]
+}

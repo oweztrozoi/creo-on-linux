@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Starts PTC Creo Parametric with Wine. Usage: creo [file]
+# If Creo is already running, the file opens there.
+set -u
+BASE="${CREO_BASE:-$HOME/.local/share/creo13}"
+WORK="${CREO_WORKDIR:-$(xdg-user-dir DOCUMENTS 2>/dev/null || echo "$HOME")/Creo}"
+export WINEPREFIX="$BASE/prefix" WINEARCH=win64
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+export WINEDEBUG="${WINEDEBUG:--all}"
+# Creo uses the language of the system. CREO_LANG=en_US.UTF-8 (or CREO_LANG=C.UTF-8) forces English
+[ -n "${CREO_LANG:-}" ] && export LC_ALL="$CREO_LANG"
+# Which Wine: $CREO_WINE_BIN, else $BASE/wine/bin, else the system's Wine
+# (creo-wine adds functions there that Creo's browser needs, and renews itself after updates)
+[ -z "${CREO_WINE_BIN:-}" ] && "$(dirname "$(realpath "$0")")/creo-wine" "$BASE/wine" >/dev/null 2>&1
+WINEBIN="${CREO_WINE_BIN:-$BASE/wine/bin}"
+[ -x "$WINEBIN/wine" ] && export PATH="$WINEBIN:$PATH"
+WINESERVER="$(command -v wineserver || echo /usr/lib/x86_64-linux-gnu/wine/wineserver)"
+export WINESERVER
+
+EXE="$(ls -d "$WINEPREFIX"/drive_c/Program\ Files/PTC/Creo\ */Parametric/bin/parametric.exe 2>/dev/null | sort -V | tail -1)"
+if [ -z "$EXE" ]; then
+    msg="Creo is not installed in $WINEPREFIX."
+    echo "$msg" >&2; command -v notify-send >/dev/null && notify-send "Creo" "$msg"; exit 1
+fi
+mkdir -p "$WORK" "$BASE/logs"
+
+# Is a Creo of this prefix running?
+running() {
+    local p
+    for p in $(pgrep -x xtop.exe); do
+        tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "WINEPREFIX=$WINEPREFIX" && return
+    done
+    return 1
+}
+
+# A file goes to the Creo that is already running. Several files can be opened at once, so one after
+# the other: the first one starts Creo and keeps the lock until Creo is there
+if [ $# -gt 0 ] && [ -e "$1" ]; then
+    exec 9>"$BASE/.open"; flock 9
+    running && exec "$(dirname "$(realpath "$0")")/creo-open" "$1"
+    (for _ in $(seq 60); do running && break; sleep 0.5; done) &
+    exec 9>&-
+fi
+
+# Load the settings even when a file from another folder is opened:
+# Creo also reads config.pro from the user folder of the Wine environment
+[ -e "$WORK/config.pro" ] && ln -sfn "$WORK/config.pro" "$WINEPREFIX/drive_c/users/$USER/config.pro"
+
+args=()
+if [ $# -gt 0 ] && [ -e "$1" ]; then
+    f="$(realpath "$1")"; WORK="$(dirname "$f")"; args=("$(basename "$f")")
+fi
+
+# With several monitors, KDE reports only one shared work area.
+# Without this correction, Wine draws maximized windows too small (black area).
+wa="$("$(dirname "$(realpath "$0")")/creo-workarea" 2>/dev/null)"
+[ -n "$wa" ] && xprop -root -f _GTK_WORKAREAS_D0 32c -set _GTK_WORKAREAS_D0 "$wa"
+
+# Move ports below 1024, otherwise Creo waits for its RPC service at startup
+SHIM="$BASE/creo-ports.so"
+[ -e "$SHIM" ] && export LD_PRELOAD="$SHIM${LD_PRELOAD:+:$LD_PRELOAD}" CREO_LOCAL_PORT="${CREOSON_PORT:-9056}"
+
+# A Wine server that is still running without this redirection (e.g. from another Wine call) would
+# defeat it: Creo then reports that its browser service is missing. Stop it as long as no Creo is running
+if [ -e "$SHIM" ] && ! pgrep -x xtop.exe >/dev/null; then
+    for p in $(pgrep -x wineserver; pgrep -x wineserver64); do
+        env="$(tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null)"
+        grep -qx "WINEPREFIX=$WINEPREFIX" <<<"$env" && ! grep -q '^LD_PRELOAD=.*creo-ports' <<<"$env" && "$WINESERVER" -k
+    done
+fi
+
+cd "$WORK" || exit 1
+wine "$EXE" "${args[@]}" >"$BASE/logs/creo.log" 2>&1
+rc=$?
+
+# Stop the helper services (nmsd, creoagent) once no Creo of this prefix is running any more
+sleep 2
+running && exit $rc
+"$WINESERVER" -k
+[ -n "$wa" ] && xprop -root -remove _GTK_WORKAREAS_D0
+exit $rc

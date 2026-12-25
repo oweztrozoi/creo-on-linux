@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""MCP server for Creo Parametric: open, change, check and export models, run any command.
+
+Setup: claude mcp add -s user creo -- creo-mcp. It starts Creo and Creoson itself when needed;
+Creo always works visibly in its own window.
+"""
+import glob, json, os, re, shutil, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import creo_commands as commands
+import creo_core as k
+from creo_core import CreoError, creoson
+
+S, NUMBER, BOOL = {"type": "string"}, {"type": "number"}, {"type": "boolean"}
+
+
+def field(type_, text, **extra):
+    return {**type_, "description": text, **extra}
+
+
+server = k.McpServer("creo", "1.0.0", (
+    "Drives PTC Creo Parametric 13 (English UI) on this Linux PC. Creo is started automatically when needed (about 30 s) and "
+    "always works in its visible window, which the user may be using too: call status first and never discard unsaved work. "
+    "Typical order: status > open_model or new_model > list_features / model_info > change > screenshot to check > save_model. "
+    "Anything without its own tool: call_creoson (about 190 API functions, see creoson_functions) or run_command (any ribbon command, "
+    "see find_command), then click / press_keys with screenshot. Lengths are in the model's units, normally mm."))
+tool = server.tool
+
+
+# ---------------------------------------------------------------- Helpers
+def full_path(p):
+    p = os.path.expanduser(p)
+    return p if os.path.isabs(p) else os.path.join(k.WORK, p)
+
+
+def active():
+    a = creoson.call("file", "get_active")
+    if not a.get("file"):
+        raise CreoError("No model is open in Creo. Use open_model or new_model first.")
+    return a["file"]
+
+
+def dialog_texts():
+    """Open dialogs with their text, so that the caller knows what Creo is waiting for"""
+    output = []
+    for d in k.dialogs():
+        try:
+            image = k.capture(d)
+            output.append({"title": d["title"], "text": " | ".join(t["text"] for t in sorted(k.read_in(image), key=lambda t: (t["y"], t["x"])))[:600]})
+        except CreoError:
+            pass
+    return output
+
+
+def readable(events):
+    """Summarize the log briefly and clearly"""
+    output = []
+    for e in events:
+        t = {"command": lambda: "Command: %s (%s)" % (commands.name(e["id"]), e["id"]), "tool": lambda: "Tool opened: " + e["name"],
+             "message": lambda: "Creo [%s]: %s" % (e["level"], e["text"]), "ribbon_tab": lambda: "Tab: " + e["id"],
+             "button": lambda: "Button: " + (e["name"] or e["id"]), "dialog": lambda: "Dialog: " + e["text"],
+             "dialog_text": lambda: "Dialog says: " + e["text"], "tree": lambda: "Selected in the Model Tree"}.get(e["kind"])
+        if t and (not output or output[-1] != t()):
+            output.append(t())
+    return output[-25:]
+
+
+def observe(action, quiet=0.7, at_most=12):
+    """Runs something and reports what Creo logged in response."""
+    p = k.Trail()
+    action()
+    events, start, silent = [], time.time(), time.time()
+    while time.time() - start < at_most and time.time() - silent < quiet:
+        new = p.new()
+        if new:
+            events += new
+            silent = time.time()
+        time.sleep(0.1)
+    output = {"events": readable(events)}
+    d = dialog_texts()
+    if d:
+        output["open_dialogs"] = d
+    return output
+
+
+# ---------------------------------------------------------------- Overview
+@tool("Current state of Creo without changing or starting anything: running?, active model, open tool, active ribbon tab, open dialogs, "
+          "last messages.", read_only=True)
+def status():
+    if k.creo_pid() is None:
+        return {"running": False, "hint": "Creo is closed. Any other tool starts it (about 30 s).", "work_directory": k.WORK}
+    output = {"running": True, "work_directory": k.WORK}
+    try:
+        a = k.Snapshot(parts=("ribbon", "status"))
+        output.update(window=a.primary["title"], ribbon_tab=a.active_tab(), status_line=[t["text"] for t in a.labels if t["part"] == "status"])
+    except CreoError as e:
+        output["window"] = str(e)
+    open_now = k.open_tool()
+    if open_now:
+        output["open_tool"] = open_now
+    d = dialog_texts()
+    if d or open_now:
+        output["open_dialogs"] = d
+        output["recent"] = readable(k.Trail(from_now=False).new())[-6:]
+        output["hint"] = "Close it with finish_tool (OK or Cancel), Creo accepts nothing else before that." if open_now else "An open dialog blocks the interface: operate it with click or use close_dialogs."
+        return output
+    try:
+        m = creoson.call("file", "get_active", 15)
+        output["model"] = m.get("file") or None
+        if m.get("dirname"):
+            output["directory"] = k.linux(m["dirname"])
+        output["in_session"] = creoson.call("file", "list", 15).get("files", [])
+    except CreoError as e:
+        output["model"] = str(e)
+    p = k.Trail(from_now=False)
+    output["recent"] = readable(p.new())[-6:]
+    return output
+
+
+@tool("Start Creo if it is closed and wait until it is ready (about 30 s). Other tools do this themselves when needed.")
+def start_creo():
+    new = k.launch_creo()
+    creoson.call("creo", "pwd")
+    return "Creo was started and is ready." if new else "Creo is already running."
+
+
+@tool("Picture of Creo as the user sees it. area: all, ribbon, tree, view (3D area), status or dialog (topmost dialog). Coordinates for "
+          "click are the pixel positions of the full window; the answer states offset and scale of the picture.", read_only=True,
+          area=field(S, "Part of the window", enum=["all", "ribbon", "tree", "view", "status", "dialog"], default="all"))
+def screenshot(area="all"):
+    primary = k.window_or_error()
+    if area == "dialog":
+        d = k.dialogs()
+        if not d:
+            raise CreoError("No dialog is open.")
+        image, l, o = k.capture(d[0]), d[0]["x"], d[0]["y"]
+    else:
+        image, l, o = k.capture(primary), primary["x"], primary["y"]
+        if area != "all":
+            b = k._regions(image.width, image.height, k.ui_scale())[{"ribbon": "ribbon", "tree": "tree", "view": "view", "status": "status"}[area]]
+            image, l, o = image.crop(b), l + b[0], o + b[1]
+    f = min(1, 1600 / max(image.size))
+    small = image.resize((round(image.width * f), round(image.height * f))) if f < 1 else image
+    return {"conversion": "x = %d + picture_x * %.3f, y = %d + picture_y * %.3f" % (l, 1 / f, o, 1 / f)}, [small]
+
+
+# ---------------------------------------------------------------- Files
+@tool("Open a Creo model (.prt .asm .drw) or import STEP/IGES/DXF/STL-like files as a new part. Relative paths start in the Creo work folder.", ("path",),
+          path=field(S, "File path"))
+def open_model(path):
+    p = full_path(path)
+    stem = re.sub(r"\.\d+$", "", p)
+    if not os.path.exists(p) and not glob.glob(glob.escape(stem) + ".*"):
+        raise CreoError("File not found: " + p)
+    directory, file_name = k.win(os.path.dirname(p)) + "/", os.path.basename(stem)
+    ext = file_name.rsplit(".", 1)[-1].lower()
+    if ext in ("prt", "asm", "drw", "frm", "mfg", "lay", "sec"):
+        r = creoson.call("file", "open", 120, dirname=directory, file=file_name, display=True, activate=True)
+        return {"opened": r.get("files"), "directory": os.path.dirname(p)}
+    type_ = {"stp": "STEP", "step": "STEP", "igs": "IGES", "iges": "IGES", "neu": "NEUTRAL", "pvz": "PV"}.get(ext)
+    if not type_:
+        raise CreoError("This format cannot be imported: ." + ext)
+    new = re.sub(r"\W+", "_", file_name.rsplit(".", 1)[0].lower())[:30]
+    r = creoson.call("interface", "import_file", 180, type=type_, dirname=directory, filename=file_name, new_name=new, new_model_type="prt")
+    creoson.call("file", "open", 60, file=r.get("file", new + ".prt"), display=True, activate=True)
+    return {"imported_as": r.get("file")}
+
+
+TEMPLATES = {"part": ("mmns_part_solid_abs.prt", ".prt"), "sheetmetal": ("mmns_part_sheetmetal_abs.prt", ".prt"), "assembly": ("mmns_asm_design_abs.asm", ".asm")}
+
+
+@tool("Create and open a new model from Creo's metric template (mm, N, s).", ("name",),
+          name=field(S, "File name without extension: letters, digits, - and _, up to 31 characters"),
+          kind=field(S, "Type of model", enum=["part", "sheetmetal", "assembly", "drawing"], default="part"),
+          model=field(S, "Only for a drawing: model it shows; default is the active model"),
+          folder=field(S, "Folder, default: Creo work folder"))
+def new_model(name, kind="part", model=None, folder=None):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,31}", name):
+        raise CreoError("Please use only letters, digits, - and _ in the name (31 characters at most).")
+    directory = full_path(folder) if folder else k.WORK
+    os.makedirs(directory, exist_ok=True)
+    if kind == "drawing":
+        r = creoson.call("drawing", "create", 90, model=model or active(), drawing=name, template="a3_drawing", display=True, activate=True)
+        return {"created": r.get("drawing")}
+    tmpl, ext = TEMPLATES[kind]
+    tgt = os.path.join(directory, name.lower() + ext)
+    if glob.glob(glob.escape(tgt) + "*"):
+        raise CreoError("Already exists: " + tgt)
+    source = glob.glob(glob.escape(k.PREFIX) + "/drive_c/Program Files/PTC/Creo */Common Files/templates/" + tmpl + "*")
+    if not source:
+        raise CreoError("Template is missing: " + tmpl)
+    shutil.copy(source[0], tgt + ".1")
+    r = creoson.call("file", "open", 90, dirname=k.win(directory) + "/", file=os.path.basename(tgt), display=True, activate=True)
+    return {"created": r.get("files"), "directory": directory}
+
+
+@tool("Save the active or the named model.", file=field(S, "Model in session, default: active one"))
+def save_model(file=None):
+    f = file or active()
+    creoson.call("file", "save", 120, file=f)
+    return {"saved": f}
+
+
+FORMATS = {"step": ("STEP", ".stp"), "iges": ("IGES", ".igs"), "dxf": ("DXF", ".dxf"), "neutral": ("NEUTRAL", ".neu"), "vrml": ("VRML", ".wrl")}
+
+
+@tool("Export the active model or drawing: step, iges, stl (3D printing), pdf, 3dpdf, dxf (drawings), jpg, neutral, vrml.", ("format",),
+          format=field(S, "Target format", enum=[*FORMATS, "stl", "pdf", "3dpdf", "jpg"]),
+          path=field(S, "Target file, default: model name in the Creo work folder"))
+def export_model(format, path=None):
+    f = active()
+    ext = {"stl": ".stl", "pdf": ".pdf", "3dpdf": ".pdf", "jpg": ".jpg"}.get(format) or FORMATS[format][1]
+    tgt = full_path(path) if path else os.path.join(k.WORK, f.rsplit(".", 1)[0].lower() + ext)
+    if not tgt.lower().endswith(ext):
+        tgt += ext
+    os.makedirs(os.path.dirname(tgt), exist_ok=True)
+    before = os.path.getmtime(tgt) if os.path.exists(tgt) else 0
+    started = time.time() - 1
+    location = {"file": f, "dirname": k.win(os.path.dirname(tgt)), "filename": os.path.basename(tgt)}
+    if format == "stl":
+        k.pointer.call("stl", k.win(tgt).replace("/", "\\"), "8", time_limit=120)
+    elif format == "jpg":
+        creoson.call("interface", "export_image", 120, type="JPEG", height=7, width=10, dpi=200, depth=24, **location)
+    elif format in ("pdf", "3dpdf"):
+        creoson.call("interface", "export_" + format, 180, **location)
+    else:
+        creoson.call("interface", "export_file", 180, type=FORMATS[format][0], **location)
+    for _ in range(40):
+        hits = [p for p in glob.glob(glob.escape(os.path.dirname(tgt)) + "/*") if os.path.basename(p).lower() == os.path.basename(tgt).lower()]
+        if hits and os.path.getmtime(hits[0]) > before and os.path.getsize(hits[0]):
+            return {"file": hits[0], "size": os.path.getsize(hits[0])}
+        # Neutral appends a version number, VRML uses the name of the model
+        for p in glob.glob(glob.escape(tgt) + ".*") + glob.glob(glob.escape(os.path.join(os.path.dirname(tgt), f.lower().replace(".", "_"))) + "*" + ext):
+            if format in ("neutral", "vrml") and os.path.getmtime(p) > started and os.path.getsize(p):
+                os.replace(p, tgt)
+                return {"file": tgt, "size": os.path.getsize(tgt)}
+        time.sleep(0.25)
+    raise CreoError("Creo did not write a file: " + tgt)
+
+
+# ---------------------------------------------------------------- Reading and changing models
+@tool("Features of the active part or assembly in the order of the model tree: number, id, type, name, status.", read_only=True,
+          file=field(S, "Model in session, default: active one"))
+def list_features(file=None):
+    r = creoson.call("feature", "list", 60, file=file or active(), inc_unnamed=True, paths=True)
+    return [{n: e.get(n) for n in ("feat_number", "feat_id", "type", "name", "status") if e.get(n) not in (None, "")} for e in r.get("featlist", [])]
+
+
+@tool("Dimensions, parameters, material, mass, volume, surface area and overall size of a model.", read_only=True,
+          file=field(S, "Model in session, default: active one"))
+def model_info(file=None):
+    f = file or active()
+    output = {"model": f}
+
+    def part(name, f_):
+        try:
+            output[name] = f_()
+        except CreoError as e:
+            output[name] = "not readable: %s" % e
+
+    part("mass_and_volume", lambda: {n: v for n, v in creoson.call("file", "massprops", file=f).items() if n in ("mass", "volume", "density", "surface_area")})
+    part("material", lambda: creoson.call("file", "get_cur_material", file=f).get("material"))
+    part("units", lambda: creoson.call("file", "get_unit_system", file=f).get("name"))
+
+    def extent():
+        b = creoson.call("geometry", "bound_box", file=f)
+        return {a: round(b[a + "max"] - b[a + "min"], 3) for a in "xyz"}
+
+    part("size", extent)
+    part("dimensions", lambda: [{"name": d["name"], "value": d.get("value")} for d in creoson.call("dimension", "list", file=f).get("dimlist", [])][:200])
+    part("parameter", lambda: [{n: p.get(n) for n in ("name", "value", "type")} for p in creoson.call("parameter", "list", file=f).get("paramlist", [])][:100])
+    return output
+
+
+@tool("Change a dimension (name like d3 from model_info) and regenerate the model.", ("name", "value"),
+          name=field(S, "Dimension name"), value=field(NUMBER, "New value"), file=field(S, "Model in session, default: active one"))
+def set_dimension(name, value, file=None):
+    f = file or active()
+    old = creoson.call("dimension", "list", file=f, name=name).get("dimlist")
+    if not old:
+        raise CreoError("There is no dimension %s in %s. model_info shows all of them." % (name, f))
+    creoson.call("dimension", "set", file=f, name=name, value=value)
+    try:
+        creoson.call("file", "regenerate", 120, file=f, display=True)
+    except CreoError as e:
+        creoson.call("dimension", "set", file=f, name=name, value=old[0]["value"])
+        creoson.call("file", "regenerate", 120, file=f, display=True)
+        raise CreoError("With %s = %s the model cannot be regenerated (%s). The old value %s has been restored." % (name, value, e, old[0]["value"]))
+    return {"dimension": name, "before": old[0]["value"], "now": value}
+
+
+@tool("Create or change a parameter.", ("name", "value"), name=field(S, "Parameter name"),
+          value={"description": "Number, text or true/false", "type": ["number", "string", "boolean"]}, file=field(S, "Model in session, default: active one"))
+def set_parameter(name, value, file=None):
+    type_ = "BOOL" if isinstance(value, bool) else "DOUBLE" if isinstance(value, (int, float)) else "STRING"
+    creoson.call("parameter", "set", file=file or active(), name=name, type=type_, value=value)
+    return {"parameter": name, "value": value}
+
+
+@tool("Assign a material from Creo's library to the active part (needed for mass and simulation). Without name: list the library.",
+          name=field(S, "Part of the material name, e.g. 'steel', 'Al6061'"))
+def set_material(name=None):
+    all_items = sorted(glob.glob(glob.escape(k.PREFIX) + "/drive_c/Program Files/PTC/Creo */Common Files/creo_standards/material_database/**/*.mtl", recursive=True))
+    names = {os.path.basename(p)[:-4]: p for p in all_items}
+    if not name:
+        return ", ".join(names)
+    tgt = k.simplify({"stainless steel": "stainless", "aluminium": "aluminum"}.get(name.lower(), name))
+    hits = [n for n in names if k.simplify(n) == tgt] or [n for n in names if tgt in k.simplify(n)]
+    if not hits:
+        raise CreoError("No material matches “%s”. Available: %s" % (name, ", ".join(names)))
+    f, m = active(), hits[0]
+    creoson.call("file", "load_material_file", file=f, dirname=k.win(os.path.dirname(names[m])), material=m)
+    creoson.call("file", "set_cur_material", file=f, material=m)
+    r = creoson.call("file", "massprops", file=f)
+    return {"material": m, "mass": r.get("mass"), "volume": r.get("volume"), "other_matches": hits[1:8]}
+
+
+@tool("Turn the model to a saved view: DEFAULT, FRONT, BACK, TOP, BOTTOM, LEFT, RIGHT or any other saved view name.", ("name",), name=field(S, "View name"))
+def set_view(name):
+    if name.upper() in ("DEFAULT", "STANDARD"):
+        creoson.run_macro("~ Command `ProCmdViewDefault`;")
+    else:
+        creoson.call("view", "activate", name=name.upper())
+    return {"view": name}
+
+
+# ---------------------------------------------------------------- Commands and operation
+@tool("Search Creo's commands by name or everyday word: id, name, place in the ribbon, what it does.", ("query",), read_only=True,
+          query=field(S, "e.g. 'Round', 'extrude', 'fillet'"), limit=field({"type": "integer"}, "Maximum number of results", default=8))
+def find_command(query, limit=8):
+    r = commands.lookup(query, max(1, min(int(limit), 40)))
+    if not r:
+        raise CreoError("No command matches “%s”." % query)
+    return [{n: e[n] for n in ("id", "name", "en", "location", "help") if e.get(n)} for e in r]
+
+
+@tool("Start any Creo command as if its button was clicked, by id (ProCmdRound) or name (Round). Tools such as Round then stay open and wait "
+          "for selections: go on with click / press_keys, finish with finish_tool.", ("command",),
+          command=field(S, "Command id or name"), tab=field(S, "Ribbon tab id to open first, e.g. discovery for Live Simulation"))
+def run_command(command, tab=None):
+    if re.fullmatch(r"[A-Za-z]\w*", command) and re.match(r"ProCmd|PMech|Sim", command):
+        b = command
+    else:
+        r = commands.lookup(command, 1)
+        if not r:
+            raise CreoError("No command matches “%s”. find_command can help." % command)
+        b = r[0]["id"]
+    tab_script = "~ Activate `main_dlg_cur` `page_%s_control_btn` 1;" % tab if tab else ""
+    output = observe(lambda: creoson.run_macro(tab_script + "~ Command `%s`;" % b))
+    output["command"] = "%s (%s)" % (commands.name(b), b)
+    if not any(b in z for z in output["events"]):
+        output["hint"] = "Creo did not accept the command: not available here or grayed out."
+    return output
+
+
+@tool("Confirm or cancel the open tool (the OK or Cancel button of its tab). While a tool is open Creo accepts only click, press_keys and "
+          "this one.", ok=field(BOOL, "true = OK, false = cancel", default=True))
+def finish_tool(ok=True):
+    name = []
+    r = observe(lambda: name.append(k.close_tool(ok)))
+    return {"finished": name[0], "with": "OK" if ok else "Cancel", **r}
+
+
+@tool("Run a raw Creo mapkey script, e.g. '~ Command `ProCmdViewRefit`;'.", ("script",), script=field(S, "Mapkey text"))
+def run_mapkey(script):
+    return observe(lambda: creoson.run_macro(script))
+
+
+@tool("Click in Creo without moving the user's mouse: either on a visible label (read from the screen) or at a screen position.",
+          text=field(S, "Label of a button, tab, tree entry or dialog button"), x=field(NUMBER, "Pixel position"), y=field(NUMBER, "Pixel position"),
+          kind=field(S, "Type of click", enum=["left", "double", "right", "middle"], default="left"))
+def click(text=None, x=None, y=None, kind="left"):
+    if text:
+        t = k.Snapshot().lookup(text)
+        if not t:
+            raise CreoError("“%s” is not visible right now. screenshot shows what is open." % text)
+        if not t["enabled"]:
+            raise CreoError("“%s” is grayed out: the command is not available right now, often because nothing is selected." % t["text"])
+        x, y = t["x"] + t["b"] // 2, t["y"] + t["h"] // 2
+    elif x is None or y is None:
+        raise CreoError("Give either text or x and y.")
+    r = observe(lambda: k.click_at(round(x), round(y), {"left": "c", "double": "d", "right": "r", "middle": "m"}[kind]))
+    r["clicked"] = [round(x), round(y)]
+    return r
+
+
+@tool("Type into Creo: text for the focused field and/or keys such as Return, Escape, Tab, Control_L+z.",
+          text=field(S, "Text to type"), keys={"type": "array", "items": S, "description": "Keys pressed after the text"})
+def press_keys(text=None, keys=None):
+    f = (k.dialogs() or [k.window_or_error()])[0]
+    inputs = (["t:" + text] if text else []) + ["k:" + t for t in keys or []]
+    if not inputs:
+        raise CreoError("Give text or keys.")
+    return observe(lambda: k.send_input(f, *inputs))
+
+
+@tool("Close open Creo dialogs via Cancel / Close / No. Changes made in them are lost.")
+def close_dialogs():
+    closing = []
+    for _ in range(6):
+        d = k.dialogs()
+        if not d:
+            break
+        a = k.Snapshot(parts=())
+        prompt = next((f["title"] for f in d if f["title"].lower() == "confirm cancel"), None)  # “Are you sure you would like to cancel …?”
+        t = a.yes_button(prompt) if prompt else next((t for t in (a.lookup(w, "dialog", 0.9) for w in ("Cancel", "Close", "No", "OK")) if t), None)
+        if t:
+            k.click_at(t["x"] + t["b"] // 2, t["y"] + t["h"] // 2)
+        else:
+            k.send_input(d[0], "k:Escape")
+        closing.append(d[0]["title"])
+        time.sleep(0.8)
+    return {"closed": closing, "still_open": [d["title"] for d in k.dialogs()]}
+
+
+# ---------------------------------------------------------------- Creoson and simulation
+def _specs():
+    return sorted(glob.glob(k.BASE + "/creoson/web/assets/creoson_stuff/jsonSpecs/*-*.json"))
+
+
+@tool("List or describe the Creoson API functions (files, dimensions, features, drawings, family tables, BOM, notes, layers, views, ...).", read_only=True,
+          query=field(S, "Filter such as 'drawing' or exact 'drawing.create' for full parameters"))
+def creoson_functions(query=""):
+    if re.fullmatch(r"\w+[.-]\w+", query):
+        p = k.BASE + "/creoson/web/assets/creoson_stuff/jsonSpecs/%s.json" % query.replace(".", "-", 1)
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as d:
+                s = json.load(d)
+            return {**{n: s["spec"].get(n) for n in ("command", "function", "function_description", "notes", "request", "response")}, "example": (s.get("examples") or [None])[0]}
+    output = []
+    for p in _specs():
+        name = os.path.basename(p)[:-5].replace("-", ".", 1)
+        with open(p, encoding="utf-8") as d:
+            text = json.load(d).get("spec", {}).get("function_description", "")
+        if "windchill" not in name and all(w in (name + " " + text).lower() for w in query.lower().split()):
+            output.append(name + ": " + text)
+    if not output:
+        raise CreoError("No function matches “%s”." % query)
+    return "\n".join(output)
+
+
+@tool("Call any Creoson function, e.g. command='dimension', function='list', data={'file': 'box.prt'}. Paths inside data: use Z:/home/... .", ("command", "function"),
+          command=field(S, "Creoson command group"), function=field(S, "Function name"), data=field({"type": "object"}, "Arguments"))
+def call_creoson(command, function, data=None):
+    if (command, function) == ("connection", "kill_creo"):
+        raise CreoError("This would quit Creo without saving. Please ask the user to close Creo themselves.")
+    return creoson.call(command, function, 180, **(data or {}))
+
+
+@tool("Run the Live Simulation study stored in the active part (needs material, constraint and load) and return a picture with the stress colors.")
+def run_live_simulation():
+    if not os.path.exists(k.PREFIX + "/drive_c/windows/system32/nvcuda.dll"):
+        raise CreoError("Live Simulation is not set up: ./install.sh --live-simulation")
+    active()
+    creoson.run_macro("~ Activate `main_dlg_cur` `page_discovery_control_btn` 1;")
+    time.sleep(2)
+    p, start = k.Trail(), time.time()
+    creoson.run_macro("~ Command `ProCmdSimLiveRun` 1;", 90)
+    while time.time() - start < 90:
+        for e in p.new():
+            if e["kind"] == "message" and re.search(r"(?i)study", e["text"]):
+                if e["level"] == "info" and re.search(r"(?i)complete", e["text"]):
+                    time.sleep(3)
+                    r, images = screenshot("view")
+                    return {"message": e["text"], "duration_s": round(time.time() - start - 3, 1), **r}, images
+                if e["level"] in ("error", "warning"):
+                    raise CreoError("Creo: " + e["text"])
+        d = k.dialogs()
+        if d:
+            raise CreoError("Creo shows a dialog: %s" % dialog_texts())
+        time.sleep(0.4)
+    raise CreoError("No result after 90 s. Does the part have a material, a Fixed constraint and a load?")
+
+
+if __name__ == "__main__":
+    server.serve()

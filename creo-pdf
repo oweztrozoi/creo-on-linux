@@ -1,0 +1,26 @@
+#!/bin/bash
+# Opens files and links from Creo with Linux programs. Creo calls winebrowser.exe
+# (option "acrobat_reader", otherwise Acrobat Reader), and winebrowser calls this script.
+# Set the PDF program:  creo-pdf --program "COMMAND"   (empty = system default)
+BASE="${CREO_BASE:-$HOME/.local/share/creo13}"
+CHOICE="$BASE/pdf-program"
+
+if [ "$1" = "--program" ]; then
+    if [ -n "$2" ]; then printf '%s\n' "$2" > "$CHOICE"; else rm -f "$CHOICE"; fi
+    exit
+fi
+
+target="$1"
+case "$target" in
+    file://*) target="$(python3 -c 'import sys, urllib.parse as u; print(u.unquote(u.urlparse(sys.argv[1]).path))' "$target")" ;;
+esac
+
+# Creo runs with its own environment, Linux programs should inherit none of it
+unset LD_PRELOAD WINEPREFIX WINEARCH WINEDLLOVERRIDES WINELOADER WINESERVER WINEDEBUG
+
+if [[ "${target,,}" == *.pdf && -f "$target" && -s "$CHOICE" ]]; then
+    read -r -a cmd < "$CHOICE"
+    setsid "${cmd[@]}" "$target" > /dev/null 2>&1 &
+else
+    setsid xdg-open "$target" > /dev/null 2>&1 &
+fi

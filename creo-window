@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Gives Creo a normal size for the time when its window is not maximized. creo runs this once, at the first start.
+
+A fresh Creo takes the whole screen as its "small" size. The button to restore the window then seems to do nothing, and the
+window cannot be resized because its edges are the edges of the screen. Creo remembers the new size by itself.
+"""
+import ctypes, re, subprocess, sys, time
+from ctypes import c_char_p as TEXT, c_int as INT, c_long as LONG, c_ulong as ID, c_void_p as POINTER
+
+
+class Message(ctypes.Structure):
+    _fields_ = [("type", INT), ("serial", ID), ("send_event", INT), ("display", POINTER), ("window", ID), ("name", ID), ("format", INT), ("data", LONG * 5)]
+
+
+class Event(ctypes.Union):
+    _fields_ = [("message", Message), ("pad", LONG * 24)]
+
+
+X = ctypes.CDLL("libX11.so.6")
+X.XOpenDisplay.restype, X.XOpenDisplay.argtypes = POINTER, [TEXT]
+X.XDefaultRootWindow.restype, X.XDefaultRootWindow.argtypes = ID, [POINTER]
+X.XInternAtom.restype, X.XInternAtom.argtypes = ID, [POINTER, TEXT, INT]
+X.XSendEvent.argtypes = [POINTER, ID, INT, LONG, POINTER]
+X.XSync.argtypes = [POINTER, INT]
+
+
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True, errors="replace").stdout
+
+
+def ask(display, window, name, *data):
+    """Sends a request to the window manager"""
+    atom = lambda n: X.XInternAtom(display, n.encode(), 0)
+    e = Event()
+    e.message.type, e.message.window, e.message.name, e.message.format = 33, int(window, 16), atom(name), 32
+    e.message.data[:] = [atom(v) if isinstance(v, str) else v for v in list(data) + [0] * (5 - len(data))]
+    X.XSendEvent(display, X.XDefaultRootWindow(display), 0, 0x180000, ctypes.byref(e))
+    X.XSync(display, 0)
+    time.sleep(1.5)
+
+
+def main_window():
+    for wid in re.findall(r"0x[0-9a-f]+", sh("xprop", "-root", "_NET_CLIENT_LIST")):
+        info = sh("xprop", "-id", wid, "WM_CLASS", "_NET_WM_NAME")
+        if '"xtop.exe"' in info and re.search(r'(" *|- )Creo Parametric(?!\?)', info):
+            return wid
+
+
+def maximized(window):
+    return "MAXIMIZED_VERT" in sh("xprop", "-id", window, "_NET_WM_STATE")
+
+
+def place(window):
+    info = sh("xwininfo", "-id", window)
+    return [int(re.search(n + r":\s+(-?\d+)", info)[1]) for n in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")]
+
+
+def main():
+    display = X.XOpenDisplay(None)
+    end_at, window, calm = time.time() + 120, None, 0
+    while display and time.time() < end_at and calm < 8:  # Creo is there once its window stays maximized for a while
+        time.sleep(1)
+        window = main_window()
+        calm = calm + 1 if window and maximized(window) else 0
+    if calm < 8:
+        return 1
+    full = place(window)
+    state = ("_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ")
+    ask(display, window, state[0], 0, *state[1:], 2)
+    x, y, w, h = full
+    usable = lambda: all(0.3 < place(window)[i] / full[i] < 0.95 for i in (2, 3))  # a size somebody has chosen stays
+    for _ in range(3):  # KDE cuts the first change down to the area all monitors share, only the next one counts
+        if usable():
+            break
+        ask(display, window, "_NET_MOVERESIZE_WINDOW", 0x2F00, x + w // 8, y + h // 10, w * 3 // 4, h * 4 // 5)
+    done = usable()
+    ask(display, window, state[0], 1, *state[1:], 2)
+    return 0 if done and maximized(window) and place(window) == full else 1
+
+
+sys.exit(main())

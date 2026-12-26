@@ -52,7 +52,7 @@ uninstall() {
 This removes:
   $BASE$size
     Creo itself with its Wine environment, settings and license file, Creoson, Java, learning progress
-  $BIN: creo, creo-open, creo-workarea, creo-wine, creoson, creo-pdf, creo-check, creo-mcp, creo-tutor
+  $BIN: creo, creo-open, creo-workarea, creo-window, creo-wine, creoson, creo-pdf, creo-check, creo-mcp, creo-tutor
   the menu entry, its icons and the file types
   the servers and the skill for Creo in Claude Code
 
@@ -84,7 +84,7 @@ Nothing was removed. Move these files somewhere else first, or run it without --
     if grep -qx 'name: creo' "$skill/SKILL.md" 2>/dev/null; then rm -r "$skill"; fi
     [ ! -x "$BIN/creoson" ] || "$BIN/creoson" stop >/dev/null 2>&1 || true
     [ ! -x "$server" ] || WINEPREFIX="$BASE/prefix" "$server" -k 2>/dev/null || true
-    for f in creo creo-open creo-workarea creo-wine creoson creo-pdf creo-check creo-mcp creo-tutor; do rm -f "$BIN/$f"; done
+    for f in creo creo-open creo-workarea creo-window creo-wine creoson creo-pdf creo-check creo-mcp creo-tutor; do rm -f "$BIN/$f"; done
     rm -f "$DATA/applications/creo-parametric.desktop" "$DATA/mime/packages/creo-mime.xml" "$DATA"/icons/hicolor/*/apps/creo-parametric.png
     [ ! -d "$BASE" ] || { chmod -R u+w "$BASE" 2>/dev/null || true; rm -rf "$BASE" || true; }
     update-mime-database "$DATA/mime" >/dev/null 2>&1 || true
@@ -166,6 +166,7 @@ desktop() {
     install -Dm755 "$HERE/creo" "$BIN/creo"
     install -Dm755 "$HERE/creo-open" "$BIN/creo-open"
     install -Dm755 "$HERE/creo-workarea" "$BIN/creo-workarea"
+    install -Dm755 "$HERE/creo-window" "$BIN/creo-window"
     install -Dm755 "$HERE/creo-wine" "$BIN/creo-wine"
     install -Dm755 "$HERE/creoson" "$BIN/creoson"
     install -Dm755 "$HERE/creo-pdf" "$BIN/creo-pdf"

@@ -70,6 +70,9 @@ if [ -e "$SHIM" ] && ! pgrep -x xtop.exe >/dev/null; then
     done
 fi
 
+# Only once: give the window a normal size for when it is not maximized
+[ -e "$BASE/.window-size" ] || ("$(dirname "$(realpath "$0")")/creo-window" && touch "$BASE/.window-size") >/dev/null 2>&1 &
+
 cd "$WORK" || exit 1
 wine "$EXE" "${args[@]}" >"$BASE/logs/creo.log" 2>&1
 rc=$?

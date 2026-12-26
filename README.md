@@ -194,6 +194,7 @@ has no login, so do not expose it to a network.
 | AI servers sometimes cannot reach Creo after a start | Creo picks a random port below 1024. If CUPS (631) or VMware (902) already uses it, `creo-ports.c` reports it as taken, and Creo tries the next one |
 | Warning “Workstation service not found” | Placeholder service `LanmanWorkstation` |
 | Maximized window too small with several monitors (KDE) | `creo-workarea` tells Wine the area of each monitor |
+| Restore button does nothing, window cannot be resized | A fresh Creo takes the whole screen as its small size. `creo-window` sets a normal one at the first start. With monitors of different heights the small window can come back lower after a restart, the maximized one is not affected |
 | Title bar covered | Window decorations turned off for `xtop.exe` |
 | Settings missing when opening a file from another folder (inches instead of mm) | `creo` links `config.pro` into the user folder of the Wine environment |
 | Double-click would start another Creo | `creo` passes the file to `creo-open`, which enters it in the Open window of the running Creo |
@@ -244,6 +245,7 @@ Limits:
 - `creo-wine`: adds missing functions to Wine, runs automatically at startup
 - `creo-ports.c`: small library for ports, browser and 3D view, compiled during installation
 - `creo-workarea`: work area of each monitor for KDE
+- `creo-window`: normal window size at the first start
 - `creoson`: starts the JSON interface, `creoson stop` ends it
 - `creo-pdf`: opens PDFs from Creo with a Linux program
 - `creo-check`: checks the installation. `tests/` contains its command list and `build_parts.py`, which lets Creo build the test and

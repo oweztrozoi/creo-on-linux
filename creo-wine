@@ -5,12 +5,25 @@ Creo's built-in browser (Chromium 146) calls IsWindowArranged from user32.dll. W
 does not have this function, and Chromium then aborts immediately. This script adds the
 export to a copy of user32.dll. The system Wine stays unchanged.
 
+Mouse wheel: Windows sends the message to the window with the focus, Wine to the window under the pointer. Creo only zooms
+if its main window gets it. With the pointer on the 3D view (class PGL_...) the message is readdressed when it is fetched.
+
 Usage: creo-wine TARGET-DIR   (creates TARGET-DIR/bin/wine, does nothing if everything is up to date)
 """
 import glob, os, shutil, struct, sys
 
 RETURN_FALSE = b"\x31\xc0\xc3"  # xor eax,eax; ret  ->  always returns FALSE
 MISSING = {"user32.dll": {b"IsWindowArranged": RETURN_FALSE}}
+# int fetch(MSG *m, ...) { int r = original(m, ...);
+#   if (r > 0 && m->message == WM_MOUSEWHEEL && GetClassNameA(m->hwnd) starts with "PGL_") m->hwnd = GetAncestor(m->hwnd, GA_ROOT);
+#   return r; }
+WHEEL = bytes.fromhex(
+    "534883ec504889cb8b84248000000089442420e83333333385c07e43817b080a020000753a89442428488b0b488d5424"
+    "3041b810000000e811111111817c243050474c5f7515488b0bba02000000e8222222224885c074034889038b44242848"
+    "83c4505bc3")
+CALLS = {b"\xe8" + b"\x11" * 4: b"GetClassNameA", b"\xe8" + b"\x22" * 4: b"GetAncestor", b"\xe8" + b"\x33" * 4: None}  # None: the original
+WHEEL_UNWIND = bytes.fromhex("0105020005920130")  # UNWIND_INFO: push rbx; sub rsp, 0x50
+FETCH = (b"GetMessageA", b"GetMessageW", b"PeekMessageA", b"PeekMessageW")
 
 
 def add_exports(source, tgt, new):
@@ -44,7 +57,10 @@ def add_exports(source, tgt, new):
     ords = list(struct.unpack_from("<%dH" % nn, d, location(e[10])))
     tab = [(text(n), n, o) for n, o in zip(names, ords)]
     new = {k: v for k, v in new.items() if k not in {t[0] for t in tab}}
-    if not new:
+    # only functions that are in this DLL itself (no forwarders to others)
+    address = {t: funcs[o] for t, _, o in tab if not erva <= funcs[o] < erva + exp_size}
+    hooks = [n for n in FETCH if {n, b"GetClassNameA", b"GetAncestor"} <= address.keys()]
+    if not new and not hooks:
         shutil.copy2(source, tgt)
         return []
 
@@ -66,6 +82,11 @@ def add_exports(source, tgt, new):
         code_offset = len(code)
         code += bytes_ + b"\xcc" * (16 - len(bytes_) % 16)
         funcs[-1] = ("code", code_offset)
+    wheel = {}
+    for name in hooks:
+        wheel[name] = len(code)
+        funcs[next(o for t, _, o in tab if t == name)] = ("code", len(code))
+        code += WHEEL + b"\xcc" * (16 - len(WHEEL) % 16)
     tab.sort()
     blob += bytes(-len(blob) % 8)
     af = va + len(blob)
@@ -79,6 +100,17 @@ def add_exports(source, tgt, new):
     blob += bytes(end_at - va - len(blob))
     e[4], e[6], e[7], e[8], e[9], e[10] = shift(e[4]), len(funcs), len(tab), af, at, ao
     struct.pack_into("<IIHHIIIIIII", blob, 0, *e)
+    for name, start in wheel.items():
+        for call, goal in CALLS.items():
+            spot = start + WHEEL.index(call) + 1
+            struct.pack_into("<i", code, spot, address[goal or name] - (end_at + spot + 4))
+    if wheel:  # stack information for exceptions: keep the old table, the new addresses are the highest
+        code += bytes(-len(code) % 8)
+        unwind = end_at + len(code)
+        code += WHEEL_UNWIND
+        pva, psize = struct.unpack_from("<II", d, exp_dir + 24)
+        struct.pack_into("<II", d, exp_dir + 24, end_at + len(code), psize + 12 * len(wheel))
+        code += d[location(pva):location(pva) + psize] + b"".join(struct.pack("<III", end_at + a, end_at + a + len(WHEEL), unwind) for a in wheel.values())
     blob += code
 
     new_head = head + 40 * num
@@ -94,7 +126,7 @@ def add_exports(source, tgt, new):
     d += blob + bytes(raw_size - len(blob))
     with open(tgt, "wb") as f:
         f.write(d)
-    return sorted(k.decode() for k in new)
+    return sorted(k.decode() for k in list(new) + hooks)
 
 
 def main():
@@ -106,7 +138,7 @@ def main():
         raise SystemExit("No 64-bit Wine found.")
     q = candidates[0]
     current = "|".join("%d:%d" % (os.stat(q + p).st_mtime, os.stat(q + p).st_size)
-                     for p in ("/x86_64-unix/ntdll.so", "/x86_64-windows/user32.dll")) + "|2|" + q
+                     for p in ("/x86_64-unix/ntdll.so", "/x86_64-windows/user32.dll")) + "|3|" + q
     stamp = tgt + "/stamp"
     if os.path.exists(stamp) and open(stamp).read() == current:
         return

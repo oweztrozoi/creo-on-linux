@@ -204,6 +204,7 @@ has no login, so do not expose it to a network.
 | Built-in browser disappears when switching tabs | Creo paints over it from Wine's buffer. `ClientSideGraphics=N` for `xtop.exe` turns that off |
 | Creo hangs in Generative Design | Wine's own `vcomp140.dll` (OpenMP) is incomplete. Used instead: Microsoft's original, which ships with Creo |
 | Built-in browser crashes in a loop | `creo-wine` creates a Wine variant whose `user32.dll` has the missing function `IsWindowArranged`. The system's Wine stays unchanged |
+| Mouse wheel does not zoom in the 3D view | Wine sends the wheel to the window under the pointer, Creo expects it in its main window. `creo-wine` readdresses it in the same `user32.dll` |
 
 ## What works
 
